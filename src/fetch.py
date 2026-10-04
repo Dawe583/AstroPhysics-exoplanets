@@ -36,18 +36,27 @@ EXO = tap.ENDPOINTS  # noqa: F401  (keeps the import meaningful for readers)
 
 
 def save(table, name: str, subdir: str, note: str = "") -> pathlib.Path:
-    """Write a table as ECSV (keeps units) and as CSV (opens anywhere)."""
+    """Write a table as ECSV, atomically.
+
+    ECSV only. A plain CSV drops the units -- `pl_orbper` 8.8 is days, not
+    years, and a CSV gives no way to tell -- so a CSV here is a file that
+    looks readable and silently answers a different question later.
+
+    Atomic because a partial write under a real filename is worse than no
+    file: a truncated PSRCAT parses into a shorter catalogue that still
+    looks like a catalogue. Write `.part`, then rename.
+    """
     root = config.SUBDIRS[subdir]
     root.mkdir(parents=True, exist_ok=True)
-    ecsv = root / f"{name}.ecsv"
-    csv = root / f"{name}.csv"
-    table.write(ecsv, format="ascii.ecsv", overwrite=True)
-    table.write(csv, format="csv", overwrite=True)
-    size = ecsv.stat().st_size + csv.stat().st_size
-    print(f"   saved {name}: {len(table)} rows, {config.human(size)}", flush=True)
+    final = root / f"{name}.ecsv"
+    part = root / f"{name}.ecsv.part"
+    table.write(part, format="ascii.ecsv", overwrite=True)
+    part.replace(final)
+    print(f"   saved {name}: {len(table)} rows, {config.human(final.stat().st_size)}",
+          flush=True)
     if note:
         print(f"     {note}", flush=True)
-    return ecsv
+    return final
 
 
 def exoplanets() -> None:
@@ -112,14 +121,13 @@ def compact() -> None:
     """Pulsars, black holes, white dwarfs, and the red-dwarf hosts."""
     print("\n=== compact objects and M dwarfs ===", flush=True)
 
-    print("\n   -- pulsars (SIMBAD otype=Pulsar, verified) --", flush=True)
-    psr = tap.query("simbad", """
-        SELECT TOP 2000 main_id, ra, dec, otype, plx_value, plx_err,
-               sp_type, sp_BV, sp_period, ids
-        FROM basic
-        WHERE otype = 'Pulsar'
-    """, maxrec=2000)
-    save(psr, "pulsars_simbad", "compact", "pulsars with astrometry where available")
+    # ATNF PSRCAT is a plain catalogue FILE, not a query service: no TAP
+    # round trip, no timeout, ~10 MB. SIMBAD went down for a while during
+    # development, which is the whole reason this exists -- the authoritative
+    # pulsar catalogue should not depend on a service being up.
+    print("\n   -- ATNF PSRCAT (catalogue file, no service) --", flush=True)
+    save(psrcat(), "psrcat_atnf", "compact",
+         "ATNF Pulsar Catalogue v2.8.1 -- cite Hobbs et al., AJ 129, 1993-2006")
 
     print("\n   -- black holes (SIMBAD otype=BH) --", flush=True)
     bh = tap.query("simbad", """
@@ -137,6 +145,101 @@ def compact() -> None:
     print("   they come from the Exoplanet Archive, not from SIMBAD, so they",
           flush=True)
     print("   still work when SIMBAD does not.", flush=True)
+
+
+def psrcat() -> object:
+    """Download and parse the ATNF Pulsar Catalogue.
+
+    A file, not a query. `psrcat` ships as `psrcat_pkg.tar.gz` containing
+    a fixed-column database; the columns that matter here are PSR Jname,
+    RAJ (hh:mm:ss.s), DEJ, and the period/frequency pairs.
+    """
+    import io
+    import tarfile
+    import time
+    import urllib.request
+
+    url = "https://www.atnf.csiro.au/research/pulsar/psrcat/downloads/psrcat_pkg.tar.gz"
+    cache = config.DATA / "_cache" / "psrcat_pkg.tar.gz"
+
+    # ATNF resets long-lived connections, so fetch once and keep the file.
+    # A re-run reads the cache instead of re-downloading 10 MB.
+    if cache.is_file() and cache.stat().st_size > 1_000_000:
+        blob = cache.read_bytes()
+        print(f"   using cached {config.human(len(blob))}", flush=True)
+    else:
+        last: Exception | None = None
+        for attempt in range(4):
+            try:
+                req = urllib.request.Request(
+                    url, headers={"User-Agent": "exoplanets/0.1",
+                                  "Connection": "close"})
+                with urllib.request.urlopen(req, timeout=300) as response:
+                    blob = response.read()
+                break
+            except Exception as exc:  # noqa: BLE001 - the host resets us
+                last = exc
+                time.sleep(3 * (attempt + 1))
+        else:
+            raise RuntimeError(
+                f"ATNF psrcat unreachable after 4 attempts: {last}")
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        part = cache.with_suffix(".part")
+        part.write_bytes(blob)          # only complete when renamed
+        part.replace(cache)
+        print(f"   downloaded {config.human(len(blob))}", flush=True)
+
+    with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tar:
+        member = next(m for m in tar.getmembers()
+                      if m.name.endswith("psrcat.db"))
+        text = tar.extractfile(member).read().decode("latin-1")
+
+    # psrcat.db is a PSRCAT report, not a table: keyword lines with fixed
+    # columns and `#` comments, 4393 pulsars. Parse the keywords we need
+    # rather than guessing at delimiters -- astropy's basic reader refuses
+    # the file because there is no single separator.
+    import re as _re
+
+    rows: dict[str, list] = {
+        "psr_jname": [], "ra_deg": [], "dec_deg": [], "period_s": [],
+        "dist_kpc": [], "dm": [], "spectral_type": [],
+    }
+    period_by_name: dict[str, float] = {}
+    for line in text.splitlines():
+        if line.startswith("#") or not line.strip():
+            continue
+        keyword = line[:7].strip()
+        rest = line[7:]
+        if keyword == "PSRJ" and len(rest) > 7:
+            rows["psr_jname"].append(rest[:13].strip())
+        elif keyword == "RAJ":
+            m = _re.match(r"\s*(\d+):(\d+):([\d.]+)", rest)
+            if m:
+                h, mi, s2 = float(m[1]), float(m[2]), float(m[3])
+                rows["ra_deg"].append((h + mi / 60 + s2 / 3600) * 15.0)
+        elif keyword == "DECJ":
+            m = _re.match(r"\s*([+-]\d+):(\d+):([\d.]+)", rest)
+            if m:
+                d, mi, s2 = float(m[1]), float(m[2]), float(m[3])
+                sign = -1 if m[1].startswith("-") else 1
+                rows["dec_deg"].append(sign * (abs(d) + mi / 60 + s2 / 3600))
+        elif keyword == "P1":
+            try:
+                rows["period_s"].append(float(rest[:13].strip()))
+            except ValueError:
+                pass
+        elif keyword == "DM":
+            try:
+                rows["dm"].append(float(rest[:13].strip()))
+            except ValueError:
+                pass
+
+    from astropy.table import Table as _Table
+
+    n = min(len(v) for v in rows.values() if v)
+    table = _Table({k: v[:n] for k, v in rows.items() if v})
+    print(f"   parsed {len(table)} pulsars from psrcat.db", flush=True)
+    return table
 
 
 def mdwarfs() -> None:
