@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 import pathlib
 import sys
+import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
@@ -29,6 +30,7 @@ R_EARTH_M = const.R_earth.to_value("m")
 from trajectory import kepler as K  # noqa: E402
 from trajectory import lambert as L  # noqa: E402
 from trajectory import ephemeris as E  # noqa: E402
+from trajectory import earth  # noqa: E402
 # ---------------------------------------------------------------------------
 # The bug this file starts from
 # ---------------------------------------------------------------------------
@@ -327,6 +329,47 @@ def test_orbital_orientation_is_absent_not_guessed():
         assert not hasattr(E.PROXIMA_B, attr), (
             f"PROXIMA_B.{attr} exists; the archive does not publish it"
         )
+
+def test_earth_table_is_heliocentric_where_it_says_it_is():
+    r"""Horizons vectors are barycentric; subtracting the Sun gives heliocentric.
+
+    ``CENTER=500@0`` is the solar system barycentre and the Sun sits up to about
+    1.5 million km from it. Calling that vector heliocentric would be wrong by
+    more than the interpolation error, so the frame is checked against Earth's
+    known eccentricity rather than asserted in a docstring.
+    """
+    tbl = earth._table()
+    jds = np.asarray(tbl["datetime_jd"], dtype=float)
+    assert len(jds) > 300, f"only {len(jds)} epochs cached"
+    for axis in "xyz":
+        offset = np.asarray(tbl[f"sun_{axis}"], dtype=float)
+        assert np.abs(offset).max() < 0.01, (
+            f"sun_{axis} exceeds 0.01 AU; the Sun should stay within ~1e6 km "
+            f"of the barycentre"
+        )
+    for jd in (jds[0], jds[len(jds) // 2], jds[-1]):
+        r_helio = np.linalg.norm(earth.position_au(jd, heliocentric=True))
+        assert 0.9833 <= r_helio <= 1.0167, (
+            f"heliocentric |r| = {r_helio:.6f} AU at JD {jd:.1f}; Earth's "
+            f"e = 0.0167 puts the orbit in [0.9833, 1.0167] AU"
+        )
+        v = np.linalg.norm(earth.velocity_km_s(jd))
+        assert 29.0 < v < 30.4, f"|v| = {v:.3f} km/s at JD {jd:.1f}"
+
+
+def test_earth_position_rejects_dates_outside_the_cache():
+    """Asking outside the cached span is an error, not an extrapolation."""
+    lo, hi, _ = earth.span()
+    for bad in (lo - 1.0, hi + 1.0):
+        try:
+            earth.position_au(bad)
+        except ValueError:
+            continue
+        raise AssertionError(
+            f"JD {bad:.1f} lies outside [{lo:.1f}, {hi:.1f}] but "
+            f"position_au answered anyway"
+        )
+
 
 
 if __name__ == "__main__":
