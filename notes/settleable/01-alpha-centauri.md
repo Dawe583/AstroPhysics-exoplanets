@@ -161,9 +161,11 @@ Both planets: `discoverymethod` = `Radial Velocity`. b in 2016, d in 2025.
    So 218 K at $S = 0.641$ is already far below the bare equilibrium value, and the
    implied albedo is high. That is a strong constraint on any atmosphere, and it is
    a `derived` reading of quoted numbers, not a measurement.
-3. **Eccentricity is absent from the data entirely.** No `pl_orbeccen` column
-   exists anywhere in `exoplanets/data/`. Both $a$ and $T_{\mathrm{eq}}$ above rest
-   on a circular premise that no file here states.
+3. **Eccentricity is adopted, not measured.** The archive's `ps` table *does* carry
+   `pl_orbeccen`, and for Proxima Cen b it reads $e = 0.0$ **with no error bar**.
+   An earlier version of this file claimed the column did not exist; that was true
+   of the local PSCompPars snapshot and false of the archive. The honest statement
+   is that circular is an assumption with no published uncertainty behind it.
 4. **No stellar age, no metallicity.** Both masked. An M dwarf of unknown age and
    unknown $[\mathrm{Fe}/\mathrm{H}]$ is an unconstrained host for a biosignature
    argument.

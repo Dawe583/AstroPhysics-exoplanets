@@ -108,7 +108,11 @@ question these files cannot answer.
 ## 5 · What is still unknown
 
 1. **No ephemeris** — `pl_orbper` alone, no epoch, no uncertainty.
-2. **Eccentricity absent from the data entirely.** No `pl_orbeccen` column exists.
+2. **Eccentricity is adopted, and both survivors sit on the boundary because of
+   it.** `ps` gives $e = 0.03 \pm 0.04$ for b ($\omega = 338^\circ$) and
+   $e = 0.04 \pm 0.07$ for c ($\omega = 301^\circ$). The apsidal insolation range is
+   $1.048$–$1.113$ for b and $0.336$–$0.364$ for c — **both cross the band edge**, so
+   each planet spends part of every orbit just outside $0.35 \le S \le 1.11$.
 3. **b and c pass by a thin margin.** b is at $S = 1.08$ against an outer limit of
    1.11; c is at $S = 0.350$ against an inner limit of 0.35. Both are one step from
    falling out, and the band itself is a conservative solar scaling rather than an

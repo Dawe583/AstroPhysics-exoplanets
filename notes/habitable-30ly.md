@@ -10,6 +10,14 @@ the derivation is written out so the premises can be attacked.
 
 ---
 
+
+> **Correction, added after the first pass.** This note originally claimed that no
+> `pl_orbeccen` column existed anywhere. That was true of the local PSCompPars
+> snapshot and **false of the archive**: the `ps` table carries eccentricity, period
+> and transit epoch, all with errors. Four of the nine survivors are eccentric.
+> Section 2.2 below has the numbers and the consequence.
+
+---
 ## 1 · The criteria, and where each one comes from
 
 ### 1.1 Inside 30 light-years
@@ -128,8 +136,53 @@ One file per system, all data and all open questions:
 | 07 | Gl 725 B | `settleable/07-gl-725-b.md` |
 | 08 | GJ 3378 | `settleable/08-gj-3378.md` |
 
+### 2.2 Eccentricity, and why it moves three of the nine
 
-### 2.1 Settleability, derived
+Insolation is not constant on an eccentric orbit. From
+
+$$
+S(\nu) = \frac{L_\star\left(1 + e\sin\nu\right)}{4\pi a^{2}\sqrt{1 - e^{2}}}
+$$
+
+the periapsis and apoapsis values are
+
+$$
+S_{\mathrm{peri}} = S_{\mathrm{mean}}\frac{1+e}{\sqrt{1-e^{2}}},
+\qquad
+S_{\mathrm{apo}} = S_{\mathrm{mean}}\frac{\sqrt{1-e^{2}}}{1+e}
+$$
+
+$$
+\begin{array}{lrrcrrrl}
+\text{planet} & e & \pm\sigma_e & S_{\mathrm{mean}} & S_{\mathrm{peri}} & S_{\mathrm{apo}} & \text{inside the band all orbit?} \\
+\hline
+\text{Proxima Cen b}      & 0.00 & \text{--}  & 0.641 & 0.641 & 0.641 & \text{yes} \\
+\text{GJ 1061 d}          & 0.04 & 0.04     & 0.600 & 0.624 & 0.576 & \text{yes} \\
+\text{Teegarden's Star b} & 0.03 & 0.04     & 1.080 & 1.113 & 1.048 & \textbf{no — periapsis above 1.11} \\
+\text{Teegarden's Star c} & 0.04 & 0.07     & 0.350 & 0.364 & 0.336 & \textbf{no — apoapsis below 0.35} \\
+\text{GJ 1002 b}          & \text{masked} & \text{--} & 0.670 & \text{--} & \text{--} & \text{unknown} \\
+\text{GJ 251 c}           & 0.00 & \text{--}  & 0.404 & 0.404 & 0.404 & \text{yes} \\
+\text{GJ 273 b}           & 0.10 & 0.09     & 1.060 & 1.172 & 0.959 & \textbf{no — periapsis above 1.11} \\
+\text{Gl 725 B c}         & \text{masked} & \text{--} & 0.474 & \text{--} & \text{--} & \text{unknown} \\
+\text{GJ 3378 b}          & 0.00 & \text{--}  & 0.910 & 0.910 & 0.910 & \text{yes}
+\end{array}
+$$
+
+`derived` from the quoted $e$ and $S_{\mathrm{ins}}$. **Three of the nine cross a
+band edge, and two have no published eccentricity at all.** Read strictly, the
+survivor list that is defensible without an assumption is:
+
+$$
+\boxed{\text{Proxima Cen b, GJ 1061 d, GJ 251 c, GJ 3378 b}}
+$$
+
+— four planets, four systems, $e$ either exactly zero or small enough that the
+apsidal range stays inside the band. GJ 1002 b and Gl 725 B c join them on an
+assumed circular orbit; Teegarden's Star b and c and GJ 273 b are in the mean and
+out at an apsis.
+
+
+### 2.3 Settleability, derived
 
 $$
 g = \frac{G M_p}{R_p^{2}},
