@@ -51,6 +51,12 @@ from dataclasses import dataclass
 Z_CEILING = 4.0 * math.pi ** 2 - 1e-6
 Z_FLOOR = -4.0 * math.pi ** 2
 
+#: A full turn. ``transfer_angle`` needs it to fold a short-way angle into its
+#: long-way partner, and its absence made ``long_way=True`` raise ``NameError``
+#: at the one line that uses it -- so the entire long-way branch of this module
+#: had never executed. See ``LongWayUnsupported``.
+TWO_PI = 2.0 * math.pi
+
 _STUMPFF_SERIES_LIMIT = 1.0
 _STUMPFF_SERIES_TERMS = 60
 _STUMPFF_CONVERGED = 1e-18
@@ -132,6 +138,17 @@ class RelativisticArc(ValueError):
     finds it, but the arc it describes needs special relativity to be right, so
     returning it as a Newtonian conic would be a silent model error rather than
     a missing answer.
+    """
+
+
+class LongWayUnsupported(ValueError):
+    """The long-way branch needs a different bracket, so this solver refuses it.
+
+    Not an oversight left for later: the branch is unsolvable on the bracket
+    this module carries, and the way it failed was the worst kind. Defining the
+    missing ``TWO_PI`` alone turns ``NameError`` into a solver that bisects
+    ``dt(z)`` where ``dt`` is neither monotone nor single-valued, and returns
+    velocities of $10^{23}c$. See ``lambert``.
     """
 
 
@@ -369,20 +386,49 @@ def lambert(r1, r2, dt_s: float, mu: float, *,
         Gravitational parameter.
     long_way, retrograde
         Branch selection. `long_way` sweeps more than $\pi$; `retrograde` negates
-        $\mathbf{r}_2$ and takes the long-way angle.
+        $\mathbf{r}_2$ and takes the long-way angle. **Both raise
+        :class:`LongWayUnsupported`** -- see below.
 
     Raises
     ------
+    LongWayUnsupported
+        For ``long_way=True``, and for ``retrograde=True`` (which selects the
+        long way). This is a refusal, not a missing feature quietly tolerated:
+        the long-way branch has no solution on the bracket this module carries.
+
+        The long way has $A < 0$, and with $A$ negative the time equation
+        $\Delta t(z)$ is neither monotone increasing nor single-valued on
+        $[z_{\text{floor}}, 4\pi^2)$, which is exactly what :func:`_solve_z`
+        assumes. Measured on a 1 AU to 1.2 AU geometry, $\Delta t$ runs 5.1e3 s
+        at $z = -10^3$, 6.5e6 s at $z = 0$, and $4.2\times10^{29}$ s just below
+        $4\pi^2$ -- so a bisection that only knows "too small, go right" walks
+        off the end of the interval. It used to do exactly that: with
+        ``TWO_PI`` defined it returned $|v_1| = 5.9\times10^{29}$ km/s, which is
+        $2\times10^{24}c$. Before ``TWO_PI`` existed it raised ``NameError``
+        here, so this branch had never run in this codebase at all.
+
+        A real long-way arc does exist -- the same geometry bisected above
+        $4\pi^2$ gives $|v_1| = 38.8$ km/s at 259 d -- but finding it needs a
+        different bracket, and the poles of $C_2$ at every $4n^2\pi^2$ make
+        $\Delta t(z)$ multi-valued there. Shipping the one-line fix would ship a
+        branch returning $10^{23}c$, so the branch is refused by name instead.
     ValueError
         Non-positive time of flight, collinear positions, or a time outside what
         the sub-revolution branch can reach.
+    RelativisticArc
+        The arc exists but needs a speed this Newtonian model may not claim.
     """
     if dt_s <= 0:
         raise ValueError(f"time of flight must be positive, got {dt_s}")
 
-    if retrograde:
-        r2 = (-r2[0], -r2[1], -r2[2])
-        long_way = not long_way
+    if long_way or retrograde:
+        raise LongWayUnsupported(
+            f"the long-way branch ({'retrograde' if retrograde else 'long_way'}"
+            f"=True, transfer angle > 180 deg) is not solved by this module: it "
+            f"needs a bracket on which dt(z) is monotone, and this one is not. "
+            f"Short-way only; ask for the short way and check whether it "
+            f"reaches, rather than receiving a long-way answer."
+        )
 
     theta = transfer_angle(r1, r2, long_way)
     r1m = math.sqrt(sum(a * a for a in r1))

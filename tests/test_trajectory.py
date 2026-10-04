@@ -672,6 +672,53 @@ def test_the_cached_sun_position_must_not_clamp_past_the_table():
     assert all(math.isfinite(c) for c in inside)
 
 
+def test_the_long_way_branch_refuses_rather_than_returning_nonsense():
+    """The long way was dead code, and defining its constant alone is not a fix.
+
+    ``transfer_angle`` referenced ``TWO_PI``, which was never defined, so
+    ``long_way=True`` raised ``NameError`` and this branch had never executed
+    here. Defining the constant unblocks it and makes things worse: with
+    ``TWO_PI = 2*pi`` injected at runtime, the long way returns
+    $|v_1| = 5.9\times10^{29}$ km/s, which is $2\times10^{24}c$.
+
+    The reason is structural. The long way has $A < 0$, and with $A$ negative
+    $\Delta t(z)$ is neither monotone nor single-valued on the bracket
+    ``_solve_z`` bisects, so "too small, move right" walks off the end of it.
+    A correct long-way solver needs a different bracket, so this one refuses.
+
+    The assertion is that nothing fast comes back -- by any route -- so it holds
+    whether the branch is dead, refuses, or is eventually implemented correctly.
+    """
+    r1 = (AU, 0.0, 0.0)
+    r2 = (0.0, 1.2 * AU, 0.0)
+    for kwargs in ({"long_way": True}, {"retrograde": True}):
+        try:
+            sol = L.lambert(r1, r2, 259 * 86400.0, GM, **kwargs)
+        except L.LongWayUnsupported:
+            continue
+        except ValueError as exc:
+            raise AssertionError(
+                f"{kwargs} raised a bare {type(exc).__name__} rather than "
+                f"LongWayUnsupported: {exc}"
+            ) from exc
+        speed_c = sol.v1_mag / L.C_KM_S
+        assert speed_c <= L.NEWTONIAN_SPEED_LIMIT_C, (
+            f"{kwargs} returned an arc at {speed_c:.4g}c, above the "
+            f"{L.NEWTONIAN_SPEED_LIMIT_C:g}c ceiling; this branch must not "
+            f"produce an answer at all until it has its own bracket"
+        )
+
+    # The constant itself must exist: it is what the missing name was, and a
+    # NameError here is the original defect wearing a different hat.
+    assert L.TWO_PI == 2.0 * math.pi, (
+        f"TWO_PI reads {L.TWO_PI!r}, not 2*pi"
+    )
+    long_angle = L.transfer_angle(r1, r2, long_way=True)
+    assert abs(long_angle - (2.0 * math.pi - L.transfer_angle(r1, r2))) < 1e-12, (
+        f"the long-way angle reads {long_angle!r}, not 2*pi minus the short one"
+    )
+
+
 def test_a_sweep_survives_a_degenerate_cell_and_counts_it():
     """One collinear cell must not end the sweep, nor vanish from the tally.
 
