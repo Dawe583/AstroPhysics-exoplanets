@@ -370,6 +370,100 @@ def test_earth_position_rejects_dates_outside_the_cache():
             f"position_au answered anyway"
         )
 
+def test_a_transfer_faster_than_the_physical_floor_is_refused():
+    """A 4.4-year Earth-to-Proxima arc is refused, and says why in a number.
+
+    The failure this guards against was not a crash. Bisecting a one-sided
+    ``y`` collapsed the bracket onto a NaN and returned velocities landing
+    4e13 km from the target while reporting a confident C3 of 1813 km2/s2 --
+    a value small enough to look like a plausible mission and wrong by orders of
+    magnitude. The solver now refuses, and the refusal carries the shortest arc
+    the geometry actually has.
+    """
+    from trajectory import search as SEARCH
+    r1 = earth.position_km(2460400.0)
+    tof = 4.4 * 365.25 * 86400.0
+    try:
+        sol = L.lambert(r1, SEARCH.target_barycentric_km(2460400.0 + tof / 86400.0),
+                        tof, SEARCH.MU_SUN)
+    except L.UnreachableTransfer as exc:
+        assert "yr" in str(exc), f"refusal omits the floor: {exc}"
+        return
+    err = L.land_error(r1, sol.v1, tof, SEARCH.MU_SUN,
+                       SEARCH.target_barycentric_km(2460400.0 + tof / 86400.0))
+    target_mag = math.sqrt(sum(c * c for c in
+                               SEARCH.target_barycentric_km(2460400.0 + tof / 86400.0)))
+    assert err < 1e-3 * target_mag, (
+        f"solver returned an arc landing {err:.3e} km from a target "
+        f"{target_mag:.3e} km away instead of refusing it"
+    )
+
+
+def test_the_floor_does_not_swallow_wide_transfer_angles():
+    """A 170-degree transfer is valid and must keep solving.
+
+    For r1 = r2 = 1 AU at 170 degrees, y(Z_FLOOR) is already negative: the wall
+    sits *above* Z_FLOOR, not below it. Searching only downward exits on the
+    first step with no time at all, and comparing a finite dt against infinity
+    refuses every transfer -- including this one, which is perfectly ordinary.
+    """
+    au = 1.495978707e8
+    r1 = (au, 0.0, 0.0)
+    r2 = (au * math.cos(math.radians(170.0)),
+          au * math.sin(math.radians(170.0)), 0.0)
+    sol = L.lambert(r1, r2, 86400.0 * 400.0, 1.32712440018e11)
+    err = L.land_error(r1, sol.v1, 86400.0 * 400.0, 1.32712440018e11, r2)
+    assert err < 1e-6 * au, (
+        f"a valid 170-degree transfer landed {err:.3e} km off; the floor "
+        f"rejected or corrupted an ordinary case"
+    )
+
+
+def test_the_floor_is_not_the_speed_limit_and_the_speed_limit_is():
+    """A 1% y-threshold buys 0.42c, so the speed ceiling has to be its own check.
+
+    The tempting wrong test is ``v < c`` at the floor. It passes at 0.42c and
+    would just as happily pass at 0.999c -- which certifies an arc the Newtonian
+    conic cannot represent. The real barrier is the configured fraction of c,
+    and the real finding is that no flight time is both useful and Newtonian for
+    this trip: 0.42c at 10.05 yr is relativistic, and slowing down to 0.1c
+    stretches the trip to 42 years.
+    """
+    from trajectory import search as SEARCH
+    c_km_s = const.c.to_value("km/s")
+    r1 = earth.position_km(2460400.0)
+
+    def arc_at(tof_s):
+        r2 = SEARCH.target_barycentric_km(2460400.0 + tof_s / 86400.0)
+        return L.lambert(r1, r2, tof_s, SEARCH.MU_SUN)
+
+    # 20 years sits comfortably inside the y-floor (10.05 yr) and still needs
+    # about 0.21c, so the solver must refuse it rather than hand back a conic.
+    try:
+        arc_at(86400.0 * 365.25 * 20.0)
+    except L.RelativisticArc as exc:
+        assert "c" in str(exc), f"refusal omits the offending speed: {exc}"
+    else:
+        raise AssertionError(
+            "a 20-year arc at roughly 0.21c was returned as a Newtonian conic"
+        )
+
+    # Slowing to the configured ceiling must work, and land where it was aimed.
+    tof = 86400.0 * 365.25 * 60.0
+    sol = arc_at(tof)
+    assert sol.v1_mag < L.NEWTONIAN_SPEED_LIMIT_C * c_km_s
+    r2 = SEARCH.target_barycentric_km(2460400.0 + tof / 86400.0)
+    err = L.land_error(r1, sol.v1, tof, SEARCH.MU_SUN, r2)
+    target_mag = math.sqrt(sum(c * c for c in r2))
+    # 1e-4 relative, not 1e-6: propagating a 60-year arc accumulates about 5e-6,
+    # so this checks the solver returned a real trajectory rather than grading the
+    # propagator. The failure it guards against missed by a factor of 2e4.
+    assert err < 1e-4 * target_mag, (
+        f"a {tof / 86400.0 / 365.25:.0f}-year arc landed {err:.3e} km off a "
+        f"target {target_mag:.3e} km away"
+    )
+
+
 
 
 if __name__ == "__main__":

@@ -57,7 +57,66 @@ _STUMPFF_CONVERGED = 1e-18
 
 _SIN_TINY = 1e-14
 _STEP_TINY = 1e-14
+
+#: Below this fraction of the smaller endpoint radius the returned arc dives
+#: inside the departure body rather than leaving it, and ``y`` collapses toward
+#: zero. That is the degenerate "fly straight into the focus and out again"
+#: family, and it is not a transfer. See ``_physical_floor``.
+#:
+#: This constant does NOT encode a speed limit, and it cannot. The departure
+#: speed grows as $1/\sqrt{f}$, so relaxing it by a decade buys a speed up by
+#: $\sqrt{10}$ -- past the speed of light within two decades, and relativistic
+#: well before that. It only marks how far into the degenerate family the solver
+#: is willing to follow the root; the physically meaningful ceiling is
+#: ``NEWTONIAN_SPEED_LIMIT_C``.
+Y_FLOOR_FRACTION = 0.01
+
+#: Speed of light, km/s. Exact by the SI definition of the metre, so it is a
+#: constant rather than a catalogue value and needs no provenance.
+C_KM_S = 299792.458
+
+#: Refuse to return an arc faster than this fraction of light speed. The Kepler
+#: conic this module solves is a Newtonian two-body model, and it is only good
+#: while the arc is slow compared to $c$: at $0.1c$, $\gamma - 1 = 5\times10^{-3}$,
+#: so time dilation stretches the flight time by about half a percent and the
+#: arc's shape is good to the same order. Beyond that the answer is not a slow
+#: correction, it is the wrong model.
+#:
+#: This is the honest barrier for a ballistic Earth-to-Proxima arc. Earth to
+#: 4.24 ly in a Newtonian two-body model needs $0.1c$ and 42 years, or $0.01c$
+#: and 424 years; at $0.42c$ -- which the ``y`` threshold above happens to
+#: produce -- the flight time is really about 11 years, not 10, and the arc
+#: itself is not the one Newton would draw. There is no flight time that is both
+#: useful and Newtonian here, which is why the mission needs continuous thrust
+#: rather than a launch window.
+NEWTONIAN_SPEED_LIMIT_C = 0.1
+
+#: Hard stop for the downward walk, set well before ``cosh`` overflows. The
+#: hyperbolic Stumpff forms evaluate ``cosh(sqrt(-z))``, and IEEE-754 doubles give
+#: out at ``s ~ 710``, i.e. ``z ~ -5e5``. ``-1e5`` leaves a factor of five of
+#: headroom; nothing physical needs the rest, since ``y`` has usually gone
+#: negative long before.
+Z_HARD_FLOOR = -1e5
 _DEFAULT_MAX_ITER = 300
+
+
+class UnreachableTransfer(ValueError):
+    """No arc of this geometry flies in the requested time.
+
+    Distinct from the ordinary ``ValueError`` so a caller scanning a grid can tell
+    "this pairing has no answer" from "this pairing is malformed" -- the search
+    needs the first as data and must not swallow the second.
+    """
+
+
+class RelativisticArc(ValueError):
+    """The requested arc needs a speed this Newtonian solver may not claim.
+
+    Distinct from ``UnreachableTransfer``: the transfer exists and the solver
+    finds it, but the arc it describes needs special relativity to be right, so
+    returning it as a Newtonian conic would be a silent model error rather than
+    a missing answer.
+    """
 
 
 def stumpff_c2(z: float) -> float:
@@ -140,6 +199,79 @@ def _dt_of_z(z: float, r1m: float, r2m: float, A: float, root_mu: float) -> floa
     return (((y / c2) ** 1.5) * stumpff_c3(z) + A * math.sqrt(y)) / root_mu
 
 
+def _physical_floor(r1m: float, r2m: float, A: float, root_mu: float):
+    r"""Most negative ``z`` carrying a usable arc, and the flight time it reaches.
+
+    ``Z_FLOOR`` is a bracket convention, not a wall, and this records where the
+    real wall is. Walking ``z`` down, ``y = r_1 + r_2 + A(zC_3 - 1)/\sqrt{C_2}``
+    falls, crosses zero, and turns negative. The solver then reads NaN and, being
+    handed a one-sided function, collapses the bracket onto that NaN and returns
+    velocities landing $4\times10^{13}$ km from the target while reporting a
+    confident-looking $C_3$. That is the failure this function exists to stop.
+
+    The floor sits at ``y = Y_FLOOR_FRACTION * min(r1, r2)`` rather than at
+    ``y = 0``, because ``y \to 0`` is reachable and is not a transfer: it is the
+    radial degenerate arc straight through the focus, with its periapsis inside
+    the departure body. Earth to Proxima runs into exactly this -- a 10-year
+    request solves only at ``y ~ 1.5 km**2`` against ``r1 ~ 1.5e8 km``. The
+    shortest arc that stays outside the departure orbit is of order $10^4$ years;
+    everything faster has no answer in the Sun's field at all.
+    The floor is found by bisecting ``y`` over ``[Z_HARD_FLOOR, 0]``, not by
+    walking down from ``Z_FLOOR``, and the direction matters. ``y(z)`` rises with
+    ``z`` on the hyperbolic side, so for a wide transfer the crossing can sit
+    *above* ``Z_FLOOR``: at $r_1 = r_2 = 1$ AU and $\Delta\theta = 170^\circ$,
+    $A = 1.84\times10^7$ km gives $y(Z_{\text{FLOOR}}) = -3.0\times10^6$ km,
+    already below the threshold. A downward-only walk would exit on its first
+    iteration with no time at all, and the caller would then compare a finite
+    ``dt_s`` against infinity and refuse every transfer -- including the valid
+    ones. Bisecting on ``y`` finds the crossing from whichever side it lies.
+
+    The bisection is bounded because ``Z_HARD_FLOOR`` is, not because of an
+    iteration count. A fixed count would run ``z`` to $-10^{40}$ for a narrow
+    geometry such as LEO to GEO where ``y`` never crosses at all, hand ``cosh``
+    a ``sqrt`` of $10^{20}$, and raise ``OverflowError`` out of a perfectly valid
+    transfer. ``math.cosh`` raises; it does not return infinity. An evaluation
+    that raises or comes back NaN is treated as "below the threshold" and the
+    search contracts towards it, which is the right answer in both directions.
+
+    :param r1m: magnitude of the departure radius
+    :param r2m: magnitude of the arrival radius
+    :param A: Lambert's $A$ for the transfer angle
+    :param root_mu: $\sqrt{\mu}$
+    :returns: ``(z_floor, dt_min)`` -- the most negative usable ``z`` and the
+        shortest time of flight it reaches. ``dt_min`` is infinite only when no
+        ``z`` in range yields a non-degenerate arc, which the caller reports as
+        unreachable rather than proceeding.
+    """
+    target_y = Y_FLOOR_FRACTION * min(r1m, r2m)
+
+    def y_at(z: float) -> float:
+        try:
+            y = _y_of_z(z, r1m, r2m, A)
+        except (OverflowError, ValueError):
+            return -math.inf
+        return -math.inf if math.isnan(y) else y
+
+    lo, hi = Z_HARD_FLOOR, 0.0
+    if y_at(lo) > target_y:
+        # y never recovers within range; the whole hyperbolic side is degenerate.
+        return lo, math.inf
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        if y_at(mid) < target_y:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo < _STEP_TINY * max(1.0, abs(hi)):
+            break
+    dt = _dt_of_z(hi, r1m, r2m, A, root_mu)
+    # Infinite means "no floor inside range", not "nothing is reachable": a
+    # narrow geometry such as LEO to GEO never pushes y below the threshold, and
+    # the whole hyperbolic side is usable there. The caller reads it as a lower
+    # bound only when it is finite, so this must not be silently dropped.
+    return hi, (dt if not math.isnan(dt) else math.inf)
+
+
 def _solve_z(r1m: float, r2m: float, A: float, mu: float,
              dt_s: float, tol_s: float, max_iter: int):
     """Locate the dimensionless universal variable reproducing ``dt_s``."""
@@ -149,10 +281,19 @@ def _solve_z(r1m: float, r2m: float, A: float, mu: float,
         t = _dt_of_z(z, r1m, r2m, A, root_mu)
         return -math.inf if math.isnan(t) else t
 
-    lo, hi = Z_FLOOR, Z_CEILING
+    z_lo, dt_floor = _physical_floor(r1m, r2m, A, root_mu)
+    lo, hi = z_lo, Z_CEILING
+    if math.isfinite(dt_floor) and dt_s < dt_floor:
+        raise UnreachableTransfer(
+            f"time of flight {dt_s:.6g} s is below the shortest arc this geometry "
+            f"has, {dt_floor:.6g} s "
+            f"({dt_floor / 86400.0 / 365.25:.4g} yr); the faster arcs need "
+            f"y < {Y_FLOOR_FRACTION:g} * min(r1, r2), where the conic dives "
+            f"through the focus instead of leaving the departure body"
+        )
     t_hi = signed(hi)
     if t_hi < dt_s:
-        raise ValueError(
+        raise UnreachableTransfer(
             f"time of flight {dt_s:g} s exceeds what a sub-revolution transfer "
             f"from this geometry allows (max {t_hi:.6g} s); this solver does not "
             f"do multi-revolution branches"
@@ -237,7 +378,7 @@ def lambert(r1, r2, dt_s: float, mu: float, *,
     g = A * root_y / math.sqrt(mu)
     gdot = 1.0 - y / r2m
 
-    return LambertSolution(
+    sol = LambertSolution(
         v1=tuple((r2[i] - f * r1[i]) / g for i in range(3)),
         v2=tuple((gdot * r2[i] - r1[i]) / g for i in range(3)),
         transfer_angle_rad=theta,
@@ -245,6 +386,16 @@ def lambert(r1, r2, dt_s: float, mu: float, *,
         iterations=iterations,
         time_residual_s=math.inf if math.isnan(t_res) else abs(t_res - dt_s),
     )
+    fastest = max(sol.v1_mag, sol.v2_mag)
+    limit = NEWTONIAN_SPEED_LIMIT_C * C_KM_S
+    if fastest > limit:
+        raise RelativisticArc(
+            f"the arc solving this time of flight needs {fastest / C_KM_S:.4g}c "
+            f"({fastest:.6g} km/s), above the {NEWTONIAN_SPEED_LIMIT_C:g}c that a "
+            f"Newtonian two-body conic can represent; the transfer exists but "
+            f"this model is not the one that describes it"
+        )
+    return sol
 
 
 def land_error(r1, v1, dt_s: float, mu: float, r2_expected) -> float:
