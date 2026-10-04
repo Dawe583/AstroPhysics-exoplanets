@@ -26,6 +26,8 @@ M_EARTH_KG = const.M_earth.to_value("kg")
 R_EARTH_M = const.R_earth.to_value("m")
 
 
+from trajectory import kepler as K  # noqa: E402
+from trajectory import lambert as L  # noqa: E402
 # ---------------------------------------------------------------------------
 # The bug this file starts from
 # ---------------------------------------------------------------------------
@@ -163,6 +165,113 @@ def test_systemic_radial_velocity_is_present_and_flagged():
     rv = S.PROXIMA["radial_velocity_kms"]
     assert rv.value is not None, "systemic radial velocity is needed to aim"
     assert "SIMBAD" in rv.source, f"source should say where it came from: {rv.source}"
+
+
+
+# ---------------------------------------------------------------------------
+# Two-body propagation, against an integrator that shares no code with it
+# ---------------------------------------------------------------------------
+GM = 1.32712440018e11   # GM_Sun in km^3/s^2 (astropy GM_sun)
+AU = 1.495978707e8
+
+
+def test_circular_elliptic_matches_integrator_on_partial_arcs():
+    r"""Circular orbit, whole and partial revolutions.
+
+    Whole periods are the blind spot: for $g = 0$ and $r = f\mathbf{r}_0$ the
+    answer is right anyway after any whole number of orbits, so a solver with a
+    wrong $g$ passes a full-period test. Partial arcs are what see it.
+    """
+    a, v = AU, math.sqrt(GM / AU)
+    period = 2 * math.pi * math.sqrt(a ** 3 / GM)
+    worst = 0.0
+    for frac in (0.05, 0.10, 0.25, 0.30, 0.50, 0.75):
+        dt = frac * period
+        an, _ = K.propagate_two_body((a, 0, 0), (0.0, v, 0.0), dt, GM)
+        nu, _ = K.propagate_two_body_numeric((a, 0, 0), (0.0, v, 0.0), dt, GM,
+                                              n_steps=200000)
+        worst = max(worst, math.dist(an, nu))
+    assert worst < 0.2, (
+        f"circular propagation disagrees with the integrator by {worst:.3e} km "
+        f"on partial arcs"
+    )
+
+
+def test_hyperbolic_matches_integrator():
+    r"""Unbound orbits: the regime an interstellar transfer actually needs.
+
+    Checked across $e$ from 1.28 to 100 and 10 to 5000 days. The relative
+    agreement is the assertion; the absolute one is the integrator's own
+    truncation, which grows with the arc length.
+    """
+    worst_rel = 0.0
+    for v0 in (45.0, 60.0, 100.0, 300.0):
+        for days in (10, 100, 1000, 5000):
+            dt = days * 86400.0
+            an, _ = K.propagate_two_body((AU, 0, 0), (0.0, v0, 0.0), dt, GM)
+            nu, _ = K.propagate_two_body_numeric((AU, 0, 0), (0.0, v0, 0.0), dt,
+                                                 GM, n_steps=400000)
+            rel = math.dist(an, nu) / math.dist(an, (0, 0, 0))
+            worst_rel = max(worst_rel, rel)
+    assert worst_rel < 1e-6, (
+        f"hyperbolic propagation disagrees with the integrator by "
+        f"{worst_rel:.3e} relative"
+    )
+
+
+def test_hyperbolic_endpoint_is_not_rotated():
+    r"""The perifocal axes must not be swapped.
+
+    An earlier version used $\hat{\mathbf{h}}$ -- the orbit normal -- as the
+    perifocal $y$ axis instead of $\hat{\mathbf{W}} = \hat{\mathbf{h}}\times\hat{\mathbf{P}}$.
+    The radius was then exactly right and the position 90 degrees off, which a
+    radius-only check cannot see.
+    """
+    an, _ = K.propagate_two_body((AU, 0, 0), (0.0, 45.0, 0.0),
+                                 100 * 86400.0, GM)
+    assert abs(an[2]) < 1.0, (
+        f"a tangential launch in the x-y plane must stay in that plane; "
+        f"got z = {an[2]:.6e} km"
+    )
+    assert an[1] > 0.0, "the endpoint must move toward +y, the direction of travel"
+
+
+def test_propagator_refuses_the_unverified_elliptic_regime():
+    """e = 0.658 put the analytic endpoint 2.3 % of the orbital radius away."""
+    try:
+        K.propagate_two_body((AU, 0, 0), (19.901158, 22.803134, 0.0),
+                             259 * 86400.0, GM)
+    except NotImplementedError as exc:
+        assert "exceeds the verified elliptic regime" in str(exc)
+    else:
+        raise AssertionError(
+            "e = 0.658 must be refused, not answered with an unverified number"
+        )
+
+
+def test_lambert_lands_on_the_target_with_an_independent_integrator():
+    r"""The point of the cross-check: propagate and measure where it goes."""
+    r1 = (AU, 0.0, 0.0)
+    r2 = (0.0, 1.2 * AU, 0.0)
+    for days, tol_km in ((60, 1.0), (259, 10.0), (700, 500.0)):
+        sol = L.lambert(r1, r2, days * 86400.0, GM)
+        err = L.land_error(r1, sol.v1, days * 86400.0, GM, r2)
+        assert err < tol_km, (
+            f"dt = {days} d landed {err:.4e} km away, tolerance {tol_km}"
+        )
+
+
+def test_stumpff_matches_its_closed_forms():
+    r"""$C_2$ and $C_3$ against $\cos$ and $\cosh$, where both are exact."""
+    for z in (4.0, -4.0, 25.0, -25.0, 100.0):
+        if z > 0:
+            c2 = (1 - math.cos(math.sqrt(z))) / z
+            c3 = (math.sqrt(z) - math.sin(math.sqrt(z))) / z ** 1.5
+        else:
+            c2 = (math.cosh(math.sqrt(-z)) - 1) / (-z)
+            c3 = (math.sinh(math.sqrt(-z)) - math.sqrt(-z)) / (-z) ** 1.5
+        assert abs(L.stumpff_c2(z) - c2) < 1e-15, f"c2 mismatch at z = {z}"
+        assert abs(L.stumpff_c3(z) - c3) < 1e-15, f"c3 mismatch at z = {z}"
 
 
 if __name__ == "__main__":

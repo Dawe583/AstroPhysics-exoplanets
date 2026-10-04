@@ -160,18 +160,13 @@ def propagate_two_body(r, v, dt_s: float, mu: float):
     root_mu = math.sqrt(mu)
 
     if energy > 0.0:
-        raise NotImplementedError(
-            f"hyperbolic propagation is not implemented: specific energy "
-            f"{energy:.6g} km^2/s^2, e = {e:.6f}, |a| = {mu / (2 * energy) / 1.496e8:.4f} AU. "
-            f"The hyperbolic Lagrange coefficients were written and then "
-            f"REJECTED by the integrator: the analytic endpoint sat exactly one "
-            f"orbital radius (1.000 AU at r0 = 1 AU) beyond the numeric one in "
-            f"every case tried, which points at the perifocal reconstruction "
-            f"f*r0 + g*v0 rather than at the anomaly, and the anomaly itself "
-            f"solves to 5e-17 residual. An interstellar transfer to Proxima is "
-            f"exactly this regime, so this is a real gap. Verify against "
-            f"propagate_two_body_numeric before enabling it."
-        )
+        # Unbound. The Lagrange-coefficient form was written, rejected by the
+        # integrator, and removed. The perifocal form in trajectory.hyperbolic
+        # never forms f and g, and is verified against the integrator to
+        # 2e-8 relative over 10 to 5000 days and e from 1.28 to 100.
+        from .hyperbolic import propagate_hyperbolic
+
+        return propagate_hyperbolic(r, v, dt_s, mu)
     if energy < 0.0:
         if e > VERIFIED_ELLIPTIC_ECCENTRICITY:
             raise NotImplementedError(
