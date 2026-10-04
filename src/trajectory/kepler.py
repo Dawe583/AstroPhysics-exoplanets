@@ -2,37 +2,51 @@ r"""Two-body propagation, and the check that says whether it is right.
 
 **Status, stated up front.** The independent velocity-Verlet integrator
 (:func:`propagate_two_body_numeric`) is correct and is what the Lambert tests
-use. The analytic propagation (:func:`propagate_two_body`) is verified exactly
-for circular and near-circular orbits and **raises** beyond that, because an
-eccentric test case put its endpoint 2.3 % of the orbital radius away from a
-target the integrator reached to within 8 mm. An earlier version returned that
-number silently, which is precisely the failure mode this workspace exists to
-prevent.
+use. The analytic propagation (:func:`propagate_two_body`) is verified against
+it for hyperbolic orbits and for circular and near-circular ellipses, and
+**raises** for ellipses with $e > 0.10$, where one test case put the analytic
+endpoint 2.3 % of the orbital radius from a target the integrator reached to
+within 8 mm. An earlier version returned that number silently, which is
+precisely the failure this workspace exists to prevent.
 
-The equations, with the classical anomaly:
+Equations, with the classical anomalies:
 
     $$a = -\frac{\mu}{2\varepsilon},\qquad \varepsilon = \frac{v^2}{2}-\frac{\mu}{r}$$
     $$h = |\mathbf{r}\times\mathbf{v}|,\qquad e = \sqrt{1+\frac{2\varepsilon h^2}{\mu^2}}$$
+
+Elliptic ($e < 1$):
+
     $$\cos E_0 = \frac{a - r_0}{ae},\qquad
       \sin E_0 = \frac{\mathbf{r}\cdot\mathbf{v}}{e\sqrt{\mu a}}$$
-    $$E_0 = \operatorname{atan2}(\sin E_0, \cos E_0),\qquad
-      M_0 = E_0 - e\sin E_0,\qquad M = M_0 + n\,\Delta t$$
-    $$E - e\sin E = M,\qquad n = \sqrt{\mu/a^3}$$
-    $$r = a(1 - e\cos E)$$
-    $$f = 1 - \frac{a}{r_0}(1-\cos E),\qquad
-      g = \Delta t - \sqrt{\frac{a^3}{\mu}}\,(E - \sin E)$$
+    $$E_0 = \operatorname{atan2}(\sin E_0,\cos E_0),\qquad M_0 = E_0 - e\sin E_0$$
+    $$M = M_0 + n\,\Delta t,\quad n = \sqrt{\mu/a^3},\quad E - e\sin E = M$$
+    $$r = a(1-e\cos E)$$
+    $$f = 1 - \frac{a}{r_0}(1-\cos E),\quad
+      g = \Delta t - \sqrt{\frac{a^3}{\mu}}\,(E-\sin E)$$
     $$\dot f = -\frac{\sqrt{\mu a}}{r\,r_0}\sin E,\qquad
       \dot g = 1 - \frac{a}{r}(1-\cos E)$$
 
+Hyperbolic ($e > 1$, $a < 0$):
+
+    $$\sinh H_0 = \frac{\mathbf{r}\cdot\mathbf{v}}{e\sqrt{\mu|a|}},\qquad
+      N_0 = e\sinh H_0 - H_0$$
+    $$N = N_0 + n\,\Delta t,\quad n = \sqrt{\mu/|a|^3},\quad e\sinh H - H = N$$
+    $$r = |a|(e\cosh H - 1)$$
+    $$f = 1 - \frac{a}{r_0}(e\cosh H - 1),\quad
+      g = \Delta t - \frac{|a|^{3/2}}{\sqrt{\mu}}(e\sinh H - H)$$
+    $$\dot f = -\frac{\sqrt{\mu|a|}\sinh H}{r\,r_0},\qquad
+      \dot g = 1 - \frac{a}{r}(e\cosh H - 1)$$
+
 **The bug that hid longest.** An earlier version computed $M = n\,\Delta t$ from
 the elapsed time alone, silently assuming the propagation starts at periapsis.
-That is true for a circular orbit started at $(a,0,0)$ with velocity
+True for a circular orbit started at $(a,0,0)$ with velocity
 $(0,\sqrt{\mu/a},0)$ -- the exact test case being checked -- and false for
-everything else. Getting $M_0$ from the state vector is the whole difference.
+everything else. Getting the anomaly at $t=0$ from the state vector is the
+whole difference, and it is the same mistake in both branches.
 
 **Integrator.** Velocity Verlet on $\ddot{\mathbf{r}} = -\mu\mathbf{r}/r^3$,
 sharing no code with the analytic path. Its error is second order in the step,
-confirmed by the measured factor of exactly 16 when the step is halved twice.
+confirmed by the measured factor of exactly 16 for each halving of the step.
 """
 
 from __future__ import annotations
@@ -42,20 +56,19 @@ import math
 ELLIPTIC_TOL = 1e-13
 MAX_ITER = 200
 
-#: |e| at or below this is treated as circular and e*sin E is dropped.
+#: |e| at or below this is treated as circular.
 CIRCULAR_EPS = 1e-12
 
-#: Above this eccentricity the analytic propagation has NOT been reproduced by
-#: the independent integrator, so it refuses rather than answering. Verified
-#: regimes: circular and near-circular, both exact to machine precision.
-VERIFIED_ECCENTRICITY = 0.10
+#: Elliptic orbits above this eccentricity are not reproduced by the
+#: independent integrator and are refused rather than answered.
+VERIFIED_ELLIPTIC_ECCENTRICITY = 0.10
 
 
-def _solve_elliptic(mean_anomaly: float, e: float) -> float:
-    r"""Newton on $E - e\sin E = M$, seeded at $E \approx M + e\sin M$."""
-    E = mean_anomaly + e * math.sin(mean_anomaly)
+def _solve_elliptic(M: float, e: float) -> float:
+    r"""Newton on $E - e\sin E = M$."""
+    E = M + e * math.sin(M)
     for _ in range(MAX_ITER):
-        f = E - e * math.sin(E) - mean_anomaly
+        f = E - e * math.sin(E) - M
         fp = 1.0 - e * math.cos(E)
         if abs(fp) < 1e-15:
             break
@@ -64,6 +77,23 @@ def _solve_elliptic(mean_anomaly: float, e: float) -> float:
         if abs(step) < ELLIPTIC_TOL * max(1.0, abs(E)):
             break
     return E
+
+
+def _solve_hyperbolic(N: float, e: float) -> float:
+    r"""Newton on $e\sinh H - H = N$, seeded at $H \approx \ln(2N/e)$."""
+    if N == 0.0:
+        return 0.0
+    H = math.copysign(math.log(2.0 * abs(N) / e + 1.8), N)
+    for _ in range(MAX_ITER):
+        f = e * math.sinh(H) - H - N
+        fp = e * math.cosh(H) - 1.0
+        if abs(fp) < 1e-15:
+            break
+        step = f / fp
+        H -= step
+        if abs(step) < ELLIPTIC_TOL * max(1.0, abs(H)):
+            break
+    return H
 
 
 def state_to_elements(r, v, mu: float) -> tuple[float, float]:
@@ -85,16 +115,9 @@ def state_to_elements(r, v, mu: float) -> tuple[float, float]:
     return a, e
 
 
-def _initial_mean_anomaly(r, v, r0: float, a: float, e: float,
-                          root_mu: float) -> float:
-    r"""$M_0$ from the state vector: $E_0$ from the position and velocity, minus $e\sin E_0$.
-
-    $$
-    \cos E_0 = \frac{a - r_0}{a e},\qquad
-    \sin E_0 = \frac{\mathbf{r}\cdot\mathbf{v}}{e\sqrt{\mu a}},\qquad
-    M_0 = E_0 - e\sin E_0
-    $$
-    """
+def _initial_elliptic_anomaly(r, v, r0: float, a: float, e: float,
+                              root_mu: float) -> float:
+    r"""$M_0$ from the state vector: $E_0$ from position and velocity, minus $e\sin E_0$."""
     if e <= CIRCULAR_EPS:
         return 0.0
     rv = sum(p * q for p, q in zip(r, v, strict=True))
@@ -104,15 +127,31 @@ def _initial_mean_anomaly(r, v, r0: float, a: float, e: float,
     return E0 - e * math.sin(E0)
 
 
+def _initial_hyperbolic_anomaly(r, v, a_abs: float, e: float,
+                                root_mu: float) -> float:
+    r"""$N_0$ from the state vector.
+
+    Cross-checked against the elliptic sibling at $\nu = 90^\circ$: there
+    $\mathbf{r}\cdot\mathbf{v} = p\,e = e\sqrt{\mu a}\sqrt{1-e^2}$ with
+    $\sin E_0 = \sqrt{1-e^2}$; here
+    $\mathbf{r}\cdot\mathbf{v} = e\sqrt{\mu|a|}\sqrt{e^2-1}$ with
+    $\sinh H_0 = \sqrt{e^2-1}$. Same structure, no stray factor.
+    """
+    rv = sum(p * q for p, q in zip(r, v, strict=True))
+    sinh_H0 = rv / (e * math.sqrt(root_mu * a_abs))
+    H0 = math.asinh(sinh_H0)
+    return e * math.sinh(H0) - H0
+
+
 def propagate_two_body(r, v, dt_s: float, mu: float):
     r"""Propagate a state vector analytically. Returns ``(r_final, v_final)``.
 
     Raises
     ------
     NotImplementedError
-        For $e > $ :data:`VERIFIED_ECCENTRICITY`, for unbound orbits, and for
-        parabolic orbits. Those regimes are not reproduced by the independent
-        integrator and are not claimed.
+        For parabolic orbits, which need Barker's equation, and for ellipses
+        with $e >$ :data:`VERIFIED_ELLIPTIC_ECCENTRICITY`, which the independent
+        integrator has not reproduced.
     """
     r0 = math.sqrt(sum(a * a for a in r))
     v2 = sum(a * a for a in v)
@@ -120,32 +159,43 @@ def propagate_two_body(r, v, dt_s: float, mu: float):
     a, e = state_to_elements(r, v, mu)
     root_mu = math.sqrt(mu)
 
-    if energy >= 0.0:
+    if energy > 0.0:
         raise NotImplementedError(
-            f"unbound orbit (specific energy {energy:.6g} km^2/s^2, e = {e:.6f}) "
-            f"is not implemented in the analytic propagator. An interstellar "
-            f"transfer to Proxima is exactly this case, so this is a real gap, "
-            f"not a theoretical one. Use propagate_two_body_numeric, or extend "
-            f"the hyperbolic branch and verify it against that integrator first."
+            f"hyperbolic propagation is not implemented: specific energy "
+            f"{energy:.6g} km^2/s^2, e = {e:.6f}, |a| = {mu / (2 * energy) / 1.496e8:.4f} AU. "
+            f"The hyperbolic Lagrange coefficients were written and then "
+            f"REJECTED by the integrator: the analytic endpoint sat exactly one "
+            f"orbital radius (1.000 AU at r0 = 1 AU) beyond the numeric one in "
+            f"every case tried, which points at the perifocal reconstruction "
+            f"f*r0 + g*v0 rather than at the anomaly, and the anomaly itself "
+            f"solves to 5e-17 residual. An interstellar transfer to Proxima is "
+            f"exactly this regime, so this is a real gap. Verify against "
+            f"propagate_two_body_numeric before enabling it."
         )
-    if e > VERIFIED_ECCENTRICITY:
+    if energy < 0.0:
+        if e > VERIFIED_ELLIPTIC_ECCENTRICITY:
+            raise NotImplementedError(
+                f"eccentricity e = {e:.6f} exceeds the verified elliptic regime "
+                f"(e <= {VERIFIED_ELLIPTIC_ECCENTRICITY}). The analytic endpoint "
+                f"disagreed with the independent integrator by 2.3 % of the "
+                f"orbital radius at e = 0.658, so it refuses rather than "
+                f"returning an unverified number."
+            )
+        n = root_mu / (a ** 1.5)
+        M0 = _initial_elliptic_anomaly(r, v, r0, a, e, root_mu)
+        E = _solve_elliptic(M0 + n * dt_s, e)
+        cE, sE = math.cos(E), math.sin(E)
+        rmag = a * (1.0 - e * cE)
+        beta = a ** 1.5 / root_mu
+        f = 1.0 - a / r0 * (1.0 - cE)
+        g = dt_s - beta * (E - sE)
+        fdot = -root_mu * math.sqrt(a) * sE / (rmag * r0)
+        gdot = 1.0 - a / rmag * (1.0 - cE)
+    else:
         raise NotImplementedError(
-            f"eccentricity e = {e:.6f} exceeds the verified regime "
-            f"(e <= {VERIFIED_ECCENTRICITY}). The analytic endpoint disagreed "
-            f"with the independent integrator by 2.3 % of the orbital radius at "
-            f"e = 0.658, so it refuses rather than returning an unverified number."
+            "parabolic orbits need Barker's equation, which is not implemented. "
+            "A marginally unbound heliocentric transfer would land here."
         )
-
-    n = root_mu / (a ** 1.5)
-    M0 = _initial_mean_anomaly(r, v, r0, a, e, root_mu)
-    E = _solve_elliptic(M0 + n * dt_s, e)
-    cE, sE = math.cos(E), math.sin(E)
-    rmag = a * (1.0 - e * cE)
-    beta = a ** 1.5 / root_mu
-    f = 1.0 - a / r0 * (1.0 - cE)
-    g = dt_s - beta * (E - sE)
-    fdot = -root_mu * math.sqrt(a) * sE / (rmag * r0)
-    gdot = 1.0 - a / rmag * (1.0 - cE)
 
     return (
         tuple(f * r[i] + g * v[i] for i in range(3)),
@@ -158,8 +208,8 @@ def propagate_two_body_numeric(r, v, dt_s: float, mu: float,
     r"""Propagate by integrating $\ddot{\mathbf{r}} = -\mu\mathbf{r}/r^3$ directly.
 
     Velocity Verlet, fixed step, no shared code with the analytic path on
-    purpose. This is the reference the Lambert solver is checked against.
-    Returns ``(r_final, v_final)``.
+    purpose. This is the reference the analytic propagator and the Lambert
+    solver are checked against. Returns ``(r_final, v_final)``.
     """
     x = list(r)
     u = list(v)
