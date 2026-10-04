@@ -41,11 +41,11 @@ CACHE = DATA_DIR / "earth_horizons.ecsv"
 #: Subtracting the Sun pins the frame with a number instead of a claim.
 HORIZONS_SUN_ID = "10"
 
-#: Proxima is 4.24 ly away, so the shortest transfer is about 4.4 years. A launch
-#: search that sweeps dates needs the departure side and the whole arrival side
-#: covered, which is why the span runs from 2024 to 2046 rather than a year
-#: either side of today. Daily sampling keeps the file to a few thousand rows.
-DEFAULT_SPAN = (-730.25, 7300.0)
+#: The Newtonian speed ceiling puts the fastest honest Earth-to-Proxima arc at
+#: roughly 42 years, so the cached span has to reach past any arrival that arc
+#: implies -- a 2026 departure lands in 2068. Running to 2100 covers departures
+#: through 2050 at that flight time. Daily sampling over 74 years is 27k rows.
+DEFAULT_SPAN = (-730.25, 27000.0)
 DEFAULT_STEP = 1.0          # days
 
 HORIZONS_ID = "399"          # Earth, barycentric

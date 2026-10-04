@@ -483,6 +483,35 @@ def test_a_refusal_says_which_kind_it_was():
     assert why_ok is None, f"a solvable pair was refused: {why_ok}"
     assert ok is not None and ok.c3_km2_s2 > 0
 
+def test_the_cached_sun_position_must_not_clamp_past_the_table():
+    r"""A year outside the cache must fail, not return the last row frozen.
+
+    ``np.interp`` does not extrapolate, it clamps: outside its table it returns
+    the final sample unchanged. The Sun's barycentric vector was read that way,
+    so any arrival past the end of the Horizons table silently targeted the Sun's
+    position on the last cached day -- identical to six significant figures a
+    thousand years later. The transfer then solved normally and reported a C3
+    computed against that fiction, which is exactly the class of confident wrong
+    number this suite exists to catch.
+    """
+    from trajectory import search as SEARCH, earth as EARTH
+    tbl = EARTH._table()
+    jds = np.asarray(tbl["datetime_jd"], dtype=float)
+    last = float(jds[-1])
+    for jd in (last + 0.5, last + 365.25 * 5.0, last + 365.25 * 1000.0):
+        try:
+            SEARCH.sun_barycentric_km(jd)
+        except ValueError:
+            continue
+        raise AssertionError(
+            f"JD {jd:.1f} is past the cache ending {last:.1f} but "
+            f"sun_barycentric_km answered anyway -- np.interp clamped"
+        )
+    # A date inside the table must still work, or the guard is simply broken.
+    inside = SEARCH.sun_barycentric_km(0.5 * (jds[0] + last))
+    assert all(math.isfinite(c) for c in inside)
+
+
 
 
 

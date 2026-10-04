@@ -63,11 +63,17 @@ def target_sun_relative_km(jd: float):
 
 
 def sun_barycentric_km(jd: float):
-    """The Sun's barycentric position, km, from the Horizons table already cached."""
-    tbl = earth._table()
-    jds = np.asarray(tbl["datetime_jd"], dtype=float)
-    return [float(np.interp(jd, jds, np.asarray(tbl[c], dtype=float))) * AU_KM
-            for c in ("sun_x", "sun_y", "sun_z")]
+    """The Sun's barycentric position, km, from the Horizons table already cached.
+
+    Goes through ``earth._interp`` rather than calling ``np.interp`` directly,
+    because ``np.interp`` clamps outside its table: it returns the last row
+    frozen for any later epoch instead of failing. Asking for a 2086 arrival
+    from a table ending in 2046 would then quietly target the Sun's position as
+    it was on the final cached day, and the resulting window would carry a C3
+    computed against that fiction.
+    """
+    sun_au = earth._interp(earth._table(), jd, ("sun_x", "sun_y", "sun_z"))[0]
+    return [float(c) * AU_KM for c in sun_au]
 
 
 def target_barycentric_km(jd: float):
@@ -138,17 +144,22 @@ def solve_with_reason(launch_jd: float, tof_days: float, *,
     a model that simply has nothing to say.
     """
     arrival_jd = launch_jd + tof_days
-    r1 = earth.position_km(launch_jd)
-    r2 = target_barycentric_km(arrival_jd)
-    v_e = earth.velocity_km_s(launch_jd)
-    v_t = target_barycentric_km_s(arrival_jd)
     try:
+        r1 = earth.position_km(launch_jd)
+        r2 = target_barycentric_km(arrival_jd)
+        v_e = earth.velocity_km_s(launch_jd)
+        v_t = target_barycentric_km_s(arrival_jd)
         sol = lambert.lambert(r1, r2, tof_days * DAY_S, MU_SUN,
                               long_way=long_way)
     except lambert.UnreachableTransfer as exc:
         return None, f"unreachable: {exc}"
     except lambert.RelativisticArc as exc:
         return None, f"too fast for a Newtonian arc: {exc}"
+    except ValueError as exc:
+        # The cached Horizons table bounds both epochs. A long flight can leave
+        # the arrival outside it, which is a missing epoch rather than a missing
+        # solution -- and it has to be reported as such, not extrapolated past.
+        return None, f"epoch not covered by the cached ephemeris: {exc}"
     err = lambert.land_error(r1, sol.v1, tof_days * DAY_S, MU_SUN, r2)
     d_dep = math.sqrt(sum((sol.v1[i] - v_e[i]) ** 2 for i in range(3)))
     d_arr = math.sqrt(sum((sol.v2[i] - v_t[i]) ** 2 for i in range(3)))
