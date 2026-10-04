@@ -19,6 +19,7 @@ import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
 from astropy import constants as const  # noqa: E402
+from astropy.time import Time  # noqa: E402
 
 from trajectory import system as S  # noqa: E402
 
@@ -462,6 +463,25 @@ def test_the_floor_is_not_the_speed_limit_and_the_speed_limit_is():
         f"a {tof / 86400.0 / 365.25:.0f}-year arc landed {err:.3e} km off a "
         f"target {target_mag:.3e} km away"
     )
+
+
+def test_a_refusal_says_which_kind_it_was():
+    """A window search must not report a model limit as a missing solution.
+
+    ``solve()`` returns ``None`` for both, which makes a scan look identical
+    whether the geometry forbids the trip or this model simply cannot express
+    it. The two call for opposite responses -- wait longer, or change the
+    physics -- so the reason has to survive to the caller.
+    """
+    from trajectory import search as SEARCH
+    jd = Time("2026-06-01").jd
+    fast, why_fast = SEARCH.solve_with_reason(jd, 20.0 * 365.25)
+    short, why_short = SEARCH.solve_with_reason(jd, 4.4 * 365.25)
+    assert fast is None and "too fast" in why_fast, f"20 yr gave {why_fast}"
+    assert short is None and "unreachable" in why_short, f"4.4 yr gave {why_short}"
+    ok, why_ok = SEARCH.solve_with_reason(jd, 60.0 * 365.25)
+    assert why_ok is None, f"a solvable pair was refused: {why_ok}"
+    assert ok is not None and ok.c3_km2_s2 > 0
 
 
 

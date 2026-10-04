@@ -127,13 +127,15 @@ class Window:
         return Time(self.arrival_jd, format="jd").isot[:10]
 
 
-def solve(launch_jd: float, tof_days: float, *,
-          long_way: bool = False) -> Window | None:
-    r"""Solve one departure/arrival pair, or return ``None`` if unreachable.
+def solve_with_reason(launch_jd: float, tof_days: float, *,
+                      long_way: bool = False):
+    """Solve one pair and say why it failed, not just that it did.
 
-    ``None`` is a real answer, not a failure: the sub-revolution branch cannot
-    reach every time of flight for every geometry, and the caller needs to see the
-    gap rather than a silent fallback onto some other arc.
+    ``None`` alone throws away the distinction the solver draws on purpose. A
+    time of flight shorter than the geometry's shortest arc has no solution at
+    all; one that needs a relativistic arc has a solution this model cannot
+    represent. Collapsing both to ``None`` makes a window scan look identical to
+    a model that simply has nothing to say.
     """
     arrival_jd = launch_jd + tof_days
     r1 = earth.position_km(launch_jd)
@@ -143,8 +145,10 @@ def solve(launch_jd: float, tof_days: float, *,
     try:
         sol = lambert.lambert(r1, r2, tof_days * DAY_S, MU_SUN,
                               long_way=long_way)
-    except ValueError:
-        return None
+    except lambert.UnreachableTransfer as exc:
+        return None, f"unreachable: {exc}"
+    except lambert.RelativisticArc as exc:
+        return None, f"too fast for a Newtonian arc: {exc}"
     err = lambert.land_error(r1, sol.v1, tof_days * DAY_S, MU_SUN, r2)
     d_dep = math.sqrt(sum((sol.v1[i] - v_e[i]) ** 2 for i in range(3)))
     d_arr = math.sqrt(sum((sol.v2[i] - v_t[i]) ** 2 for i in range(3)))
@@ -154,7 +158,20 @@ def solve(launch_jd: float, tof_days: float, *,
         phase_rad=departure_phase_rad(launch_jd, arrival_jd),
         transfer_angle_rad=sol.transfer_angle_rad, land_error_km=err,
         iterations=sol.iterations,
-    )
+    ), None
+
+
+def solve(launch_jd: float, tof_days: float, *,
+          long_way: bool = False) -> Window | None:
+    r"""Solve one departure/arrival pair, or return ``None`` if unreachable.
+
+    ``None`` is a real answer, not a failure: the sub-revolution branch cannot
+    reach every time of flight for every geometry, the Newtonian model cannot
+    represent the fast ones, and the caller needs to see the gap rather than a
+    silent fallback onto some other arc. Use ``solve_with_reason`` to tell those
+    two apart.
+    """
+    return solve_with_reason(launch_jd, tof_days, long_way=long_way)[0]
 
 
 def scan(launch_jds, tof_days, *, long_way: bool = False) -> list[Window]:
