@@ -65,42 +65,69 @@ upper bound and the radius ceiling both exclude the sub-Neptunes that dominate t
 $30$ ly sample. **Premise:** the radii are literature mass-radius inferences, not
 measurements — none of these planets transits.
 
-### 1.5 A single star, and a star that lasts
+### 1.5 A star that lasts — and a multiplicity flag, not a filter
 
 $$
-n_\mathrm{stars} = 1,
-\qquad T_\mathrm{eff} \le 6100\ \mathrm{K}
+T_\mathrm{eff} \le 6100\ \mathrm{K}
 $$
 
-**Premise, and it is the weakest one here:** a close binary would eclipse the planet
-irregularly and wreck both climate modelling and any transit follow-up. The archive
-records only a *count* (`sy_snum`), never the separation, so this rule cannot
-distinguish Alpha Centauri from a 0.05 AU pair. Section 3 shows exactly what it
-costs.
+$$
+\text{FLAG (not an exclusion):}\qquad n_\mathrm{stars} > 1
+$$
+
+**This rule was wrong the first time and has been demoted rather than deleted.**
+A close binary would eclipse the planet irregularly and wreck both climate
+modelling and any transit follow-up — that part is right. But the archive stores
+only a *count* (`sy_snum`) and never a separation, so a count cannot distinguish
+Alpha Centauri from a $0.05$ AU pair. Used as a hard filter it deleted Proxima Cen
+b, the nearest known planet to Earth, for the wrong reason. Section 3 gives the
+evidence; **replacement rule: a separation test, once separations are fetched —
+which no file in `exoplanets/data/` currently holds.**
 
 ---
 
 ## 2 · What survives
 
 $$
-n = 7 \quad \text{of} \quad 102\ \text{planets within 30 ly}\;(6.9\%)
+n = 10 \quad \text{planets in} \quad 8 \quad \text{systems},
+\qquad \text{of} \quad 102 \text{ planets within 30 ly}\;(9.8\%)
 $$
 
-| planet | ly | $S_{\mathrm{ins}}$ | $T_{\mathrm{eq}}$ K | $M_p/M_\oplus$ | $R_p/R_\oplus$ | $T_\star$ K | $P$ d | $a$ AU | age Gyr | $V$ |
-|---|---|---|---|---|---|---|---|---|---|---|
-| GJ 1061 d | 12.0 | 0.600 | 242.0 | 1.67 | 1.160 | 2953 | 13.066 | 0.054 | 7.00 | 12.70 |
-| Teegarden's Star c | 12.5 | 0.350 | 209.0 | 1.05 | 1.020 | 3034 | 11.416 | 0.045 | 8.00 | 15.13 |
-| Teegarden's Star b | 12.5 | 1.080 | 277.0 | 1.16 | 1.050 | 3034 | 4.906 | 0.026 | 8.00 | 15.13 |
-| GJ 1002 b | 15.8 | 0.670 | 230.9 | 1.08 | 1.030 | 3024 | 10.347 | 0.046 | — | 13.76 |
-| GJ 251 c | 18.2 | 0.404 | 216.0 | 3.88 | 1.800 | 3342 | 53.647 | 0.196 | 6.80 | 9.89 |
-| GJ 273 b | 19.3 | 1.060 | 292.5 | 2.89 | 1.510 | 3382 | 18.650 | 0.091 | — | 9.84 |
-| GJ 3378 b | 25.2 | 0.910 | 272.0 | 2.30 | 1.320 | 3340 | 21.450 | 0.097 | — | 12.37 |
+| planet | ly | $S_{\mathrm{ins}}$ | $T_{\mathrm{eq}}$ K | $M_p/M_\oplus$ | $R_p/R_\oplus$ | $T_\star$ K | $P$ d | $a$ AU | $V$ |
+|---|---|---|---|---|---|---|---|---|---|
+| **Proxima Cen b** | **4.24** | 0.641 | 218.0 | 1.055 | 1.020 | 2900 | 11.185 | 0.048 | 11.01 |
+| GJ 1061 d | 11.98 | 0.600 | 242.0 | 1.67 | 1.160 | 2953 | 13.066 | 0.054 | 12.70 |
+| Teegarden's Star c | 12.49 | 0.350 | 209.0 | 1.05 | 1.020 | 3034 | 11.416 | 0.046 | 15.13 |
+| Teegarden's Star b | 12.49 | 1.080 | 277.0 | 1.16 | 1.050 | 3034 | 4.906 | 0.026 | 15.13 |
+| GJ 1002 b | 15.81 | 0.670 | 230.9 | 1.08 | 1.030 | 3024 | 10.347 | 0.046 | 13.76 |
+| GJ 251 c | 18.20 | 0.404 | 216.0 | 3.88 | 1.800 | 3342 | 53.647 | 0.196 | 9.89 |
+| GJ 273 b | 19.31 | 1.060 | 292.5 | 2.89 | 1.510 | 3382 | 18.650 | 0.091 | 9.84 |
+| **Gl 725 B c** | **22.32** | 0.474 | 215.0 | 3.40 | 1.660 | 3379 | 37.900 | 0.139 | 9.70 |
+| GJ 3378 b | 25.19 | 0.910 | 272.0 | 2.30 | 1.320 | 3340 | 21.450 | 0.097 | 12.37 |
 
-**Every one of the seven orbits an M dwarf with $T_\mathrm{eff} < 3400$ K.** That is
-not a coincidence and it is not a discovery: the habitable zone of a 3000 K star sits
-at $a \approx 0.05$ AU, which is exactly where a radial-velocity survey has the
+The two in bold are in the list only because rule 1.5 stopped excluding them.
+
+**Every one of the ten orbits an M dwarf with $T_\mathrm{eff} < 3400$ K.** That is
+not a coincidence and it is not a discovery: the habitable zone of a 3000 K star
+sits at $a \approx 0.05$ AU, which is exactly where a radial-velocity survey has the
 sensitivity to find planets. The sample is selected by the same physics that would
 later make these planets observable.
+
+### 2.0 The files
+
+One file per system, all data and all open questions:
+
+| # | system | file |
+|---|---|---|
+| 01 | Alpha Centauri (Proxima Cen) | `settleable/01-alpha-centauri.md` |
+| 02 | GJ 1061 | `settleable/02-gj-1061.md` |
+| 03 | Teegarden's Star | `settleable/03-teegardens-star.md` |
+| 04 | GJ 1002 | `settleable/04-gj-1002.md` |
+| 05 | GJ 251 | `settleable/05-gj-251.md` |
+| 06 | GJ 273 | `settleable/06-gj-273.md` |
+| 07 | Gl 725 B | `settleable/07-gl-725-b.md` |
+| 08 | GJ 3378 | `settleable/08-gj-3378.md` |
+
 
 ### 2.1 Settleability, derived
 
@@ -114,26 +141,30 @@ $$
 
 | planet | $d$ ly | $t_\mathrm{c}$ yr | $T$ at $0.1c$ yr | $T$ at $0.01c$ yr | $g$ m s$^{-2}$ | $g/g_\oplus$ | $P$ d |
 |---|---|---|---|---|---|---|---|
-| GJ 1061 d | 12.0 | 1.13 | 11.3 | 112.6 | 12.16 | 1.24 | 13.066 |
-| Teegarden's Star c | 12.5 | 1.17 | 11.7 | 117.5 | 9.89 | 1.01 | 11.416 |
-| Teegarden's Star b | 12.5 | 1.17 | 11.7 | 117.5 | 10.31 | 1.05 | 4.906 |
-| GJ 1002 b | 15.8 | 1.49 | 14.9 | 148.7 | 9.97 | 1.02 | 10.347 |
-| GJ 251 c | 18.2 | 1.71 | 17.1 | 171.1 | 11.73 | 1.20 | 53.647 |
-| GJ 273 b | 19.3 | 1.82 | 18.2 | 181.6 | 12.42 | 1.27 | 18.650 |
-| GJ 3378 b | 25.2 | 2.37 | 23.7 | 236.8 | 12.93 | 1.32 | 21.450 |
+| Proxima Cen b | 4.24 | 0.399 | 4.0 | 39.9 | 9.94 | 1.01 | 11.185 |
+| GJ 1061 d | 11.98 | 1.126 | 11.3 | 112.6 | 12.16 | 1.24 | 13.066 |
+| Teegarden's Star c | 12.49 | 1.196 | 12.0 | 119.6 | 9.89 | 1.01 | 11.416 |
+| Teegarden's Star b | 12.49 | 1.196 | 12.0 | 119.6 | 10.31 | 1.05 | 4.906 |
+| GJ 1002 b | 15.81 | 1.488 | 14.9 | 148.8 | 9.97 | 1.02 | 10.347 |
+| GJ 251 c | 18.20 | 1.711 | 17.1 | 171.1 | 11.73 | 1.20 | 53.647 |
+| GJ 273 b | 19.31 | 1.822 | 18.2 | 182.2 | 12.42 | 1.27 | 18.650 |
+| Gl 725 B c | 22.32 | 2.098 | 21.0 | 209.8 | 12.09 | 1.23 | 37.900 |
+| GJ 3378 b | 25.19 | 2.368 | 23.7 | 236.8 | 12.93 | 1.32 | 21.450 |
 
 $c = 0.3066\ \mathrm{pc\,yr^{-1}}$, $g_\oplus = 9.80665\ \mathrm{m\,s^{-2}}$, both
 `quoted` from `astropy.constants`.
 
-Gravity is the one number here that is **within reach of habitable**: all seven land
-between 1.0 and 1.3 $g_\oplus$. That is a genuine, cheap, defensible result.
+Gravity is the one number here that is **within reach of habitable**: all ten land
+between $1.01$ and $1.32\,g_\oplus$. That is a genuine, cheap, defensible result.
+
 
 ---
 
-## 3 · Proxima Cen b, and why rule 1.5 is wrong here
+## 3 · Proxima Cen b — the case that broke rule 1.5
 
-Proxima Cen b passes 1.2, 1.3 and 1.4 with room to spare, and is killed only by
-`sy_snum = 3`:
+Proxima Cen b, the nearest known planet to Earth, passed 1.2, 1.3 and 1.4 with room
+to spare and was killed by `sy_snum = 3` alone. It is in the list above now because
+the rule was demoted, not because the physics changed.
 
 | quantity | value |
 |---|---|
@@ -145,17 +176,22 @@ Proxima Cen b passes 1.2, 1.3 and 1.4 with room to spare, and is killed only by
 | $g$ | 9.94 m s$^{-2}$ = 1.01 $g_\oplus$ |
 | travel at $0.1c$ | 4.0 yr |
 
-The reason rule 1.5 cannot be trusted with this target:
+The reason rule 1.5 could not be trusted with this target:
 
 $$
-\frac{a_\mathrm{companion}}{a_p} = \frac{8700\ \mathrm{AU}}{0.0485\ \mathrm{AU}} \approx 1.8\times 10^{5}
+\frac{a_\mathrm{companion}}{a_p} = \frac{8700\ \mathrm{AU}}{0.04848\ \mathrm{AU}}
+\approx 1.8\times 10^{5}
 $$
 
-Alpha Centauri A is 8700 AU away — about 180 thousand times the planet's orbital
-radius. It casts no climate-relevant shadow and no regular eclipse is possible. A
-criterion that reads only a star count throws away the single best candidate in the
-sample. **Fix, when this becomes code:** replace `sy_snum > 1` with a separation
-test, and fetch the separations — no file in `exoplanets/data/` carries them.
+**That 8700 AU figure is a literature value and is NOT in any file in
+`exoplanets/data/`.** It is written here as the reason the rule was demoted, and it
+must be sourced from the Alpha Centauri triple paper before it is relied on. What
+the workspace *does* hold is only `sy_snum = 3`, which is consistent with anything
+from a $0.05$ AU pair to a $10\,000$ AU one. Fetching the separation is the
+highest-value missing datum for both this entry and `settleable/01-alpha-centauri.md`.
+
+**Fix, when this becomes code:** replace `sy_snum > 1` with a separation test. The
+data to run it does not exist yet.
 
 ---
 
@@ -167,12 +203,12 @@ test, and fetch the separations — no file in `exoplanets/data/` carries them.
 | GJ 1061 c | 12.0 | 1.400 | 304 | 1.81 | 1.19 | flux |
 | Wolf 1061 c | 14.0 | 1.300 | 299 | 3.41 | 1.66 | flux |
 | GJ 3323 b | 17.5 | 2.580 | 290 | 2.02 | 1.23 | flux |
-| Gl 725 B c | 22.3 | 0.474 | 215 | 3.40 | 1.66 | multi-star host |
+| Gl 725 B c | 22.3 | 0.474 | 215 | 3.40 | 1.66 | nothing — admitted after the 1.5 change |
 
-Four of the five fail on flux alone, and three of those sit just above the inner
-edge at $S \approx 1.3$ — inside the *M-dwarf* runaway-greenhouse limit, which
-section 1.2 deliberately did not apply. They are excluded by a conservative
-premise, not by physics.
+Four fail on flux alone, and three of those sit just above the inner edge at
+$S \approx 1.3$ — inside the *M-dwarf* runaway-greenhouse limit, which section 1.2
+deliberately did not apply. They are excluded by a conservative premise, not by
+physics. The fifth, Gl 725 B c, used to sit on this list and is now admitted.
 
 ---
 
