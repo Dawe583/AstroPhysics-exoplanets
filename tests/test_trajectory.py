@@ -594,6 +594,76 @@ def test_the_cached_sun_position_must_not_clamp_past_the_table():
     inside = SEARCH.sun_barycentric_km(0.5 * (jds[0] + last))
     assert all(math.isfinite(c) for c in inside)
 
+def test_a_sweep_survives_a_degenerate_cell_and_counts_it():
+    """One collinear cell must not end the sweep, nor vanish from the tally.
+
+    ``lambert`` refuses a collinear pair with a plain ``ValueError``, and a real
+    launch-date grid hits one whenever the transfer angle sweeps through 0 or
+    180 degrees. That refusal used to be swallowed by the same handler as the
+    solver call, so the cell was dropped silently; once the solver's ValueErrors
+    propagated, the same cell killed the whole sweep and threw away every window
+    already found. Both are wrong in opposite directions, so the sweep counts
+    them and reports the count.
+
+    The degenerate cell is constructed rather than searched for: Earth's
+    position is redirected onto the target's own direction from the barycentre,
+    which makes the transfer angle exactly 0 and lets lambert's own guard do the
+    refusing. The rest of the grid is real ephemeris, so the count cannot be
+    manufactured by patching the outcome.
+    """
+    from trajectory import search as SEARCH
+    jd_ok = Time("2026-06-01").jd
+    jd_bad = Time("2026-07-01").jd
+    tofs = [4.4 * 365.25, 60.0 * 365.25]
+
+    real_position = SEARCH.earth.position_km
+
+    # Collinearity is judged between the DEPARTURE vector r1 and the ARRIVAL
+    # vector r2, so the redirect points along the target's position at arrival.
+    # The scale factor is a power of two: dividing by 8 is exact in binary, so
+    # the two vectors stay exactly parallel. Any rounder factor (0.2, say)
+    # rounds in the last bits and lands ~1.5e-8 rad off axis, which lambert
+    # accepts as a legal -- if very odd -- transfer angle.
+    long_tof = 60.0 * 365.25
+    tgt_arrival = SEARCH.target_barycentric_km(jd_bad + long_tof)
+
+    def redirected(jd):
+        if float(jd) == float(jd_bad):
+            # Parallel to where the target will be on arrival: transfer angle 0.
+            return tuple(c / 8.0 for c in tgt_arrival)
+        return real_position(jd)
+
+    SEARCH.earth.position_km = redirected
+    try:
+        result = SEARCH.scan([jd_bad, jd_ok], tofs)
+    finally:
+        SEARCH.earth.position_km = real_position
+
+    # The sweep returned instead of raising, and kept its good cells.
+    assert len(result.windows) >= 1, (
+        f"the sweep lost every window: {result!r}"
+    )
+    assert result.solver_errors >= 1, (
+        f"a collinear cell went uncounted: {result!r}"
+    )
+    # Distinguishable from the cells that legitimately have no window: the 4.4
+    # yr pair is unreachable at any date, so it must land in the other bucket.
+    assert result.no_window >= 1, (
+        f"the unreachable cells were not counted as such: {result!r}"
+    )
+    cells = len([jd_bad, jd_ok]) * len(tofs)
+    assert len(result.windows) + result.no_window + result.solver_errors == cells, (
+        f"{len(result.windows)} windows + {result.no_window} without + "
+        f"{result.solver_errors} errored != {cells} cells"
+    )
+
+    # A sweep with no degenerate cell must report zero errors, so the counter
+    # is not simply counting something else.
+    clean = SEARCH.scan([jd_ok], tofs)
+    assert clean.solver_errors == 0, f"an ordinary sweep raised: {clean!r}"
+    assert clean.no_window >= 1, f"an ordinary sweep lost a refusal: {clean!r}"
+
+
 
 
 

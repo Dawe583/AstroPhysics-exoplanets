@@ -31,6 +31,7 @@ phase angle between them screens the dates cheaply; Lambert decides.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 import numpy as np
 from astropy import constants as const
@@ -189,12 +190,58 @@ def solve(launch_jd: float, tof_days: float, *,
     return solve_with_reason(launch_jd, tof_days, long_way=long_way)[0]
 
 
-def scan(launch_jds, tof_days, *, long_way: bool = False) -> list[Window]:
-    """Solve a whole grid, dropping the pairs that have no short-way solution."""
+@dataclass(frozen=True)
+class ScanResult:
+    """What a sweep found, and what it could not solve.
+
+    ``windows`` are the solved pairs, in grid order. ``no_window`` counts cells
+    where ``solve()`` returned ``None``: a real answer, the geometry or the
+    model having nothing to say. ``solver_errors`` counts cells where the solver
+    raised instead.
+
+    The two counts must not be summed. One is a fact about the trip, the other
+    is a fact about this code. A sweep that quietly turned a bug into a missing
+    window is precisely the failure this suite exists to catch, so the count
+    travels with the result rather than living in a module global that a later
+    run would overwrite.
+    """
+
+    windows: list[Window]
+    no_window: int
+    solver_errors: int
+
+    def __len__(self) -> int:
+        return len(self.windows)
+
+    def __iter__(self):
+        return iter(self.windows)
+
+
+def scan(launch_jds, tof_days, *, long_way: bool = False) -> ScanResult:
+    """Solve a whole grid, dropping the pairs that have no short-way solution.
+
+    A sweep has to survive the whole grid. ``lambert`` raises ``ValueError`` on
+    a genuinely degenerate cell -- Earth, the Sun and Proxima collinear, which a
+    real launch-date grid hits as the transfer angle sweeps through 0 and 180
+    degrees -- and one such cell must not end the run and throw away every
+    window found so far. Those cells are counted in ``solver_errors`` rather
+    than dropped silently, so a sweep that hit them is visible.
+
+    ``solve() is None`` cells are still dropped, as before: those are real
+    answers, not failures.
+    """
     out: list[Window] = []
+    no_window = 0
+    solver_errors = 0
     for launch in launch_jds:
         for tof in tof_days:
-            w = solve(float(launch), float(tof), long_way=long_way)
-            if w is not None:
+            try:
+                w = solve(float(launch), float(tof), long_way=long_way)
+            except ValueError:
+                solver_errors += 1
+                continue
+            if w is None:
+                no_window += 1
+            else:
                 out.append(w)
-    return out
+    return ScanResult(out, no_window, solver_errors)
