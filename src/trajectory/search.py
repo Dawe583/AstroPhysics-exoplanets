@@ -144,22 +144,26 @@ def solve_with_reason(launch_jd: float, tof_days: float, *,
     a model that simply has nothing to say.
     """
     arrival_jd = launch_jd + tof_days
+    # Only the four table reads sit under the epoch handler. The cached Horizons
+    # table bounds both epochs, and an arrival outside it is a missing epoch
+    # rather than a missing solution. lambert() is deliberately outside: its own
+    # ValueErrors are solver facts (a collapsed y, a collinear pair, a negative
+    # time of flight), and renaming them "epoch not covered" would report a bug
+    # as a data gap.
     try:
         r1 = earth.position_km(launch_jd)
         r2 = target_barycentric_km(arrival_jd)
         v_e = earth.velocity_km_s(launch_jd)
         v_t = target_barycentric_km_s(arrival_jd)
+    except ValueError as exc:
+        return None, f"epoch not covered by the cached ephemeris: {exc}"
+    try:
         sol = lambert.lambert(r1, r2, tof_days * DAY_S, MU_SUN,
                               long_way=long_way)
     except lambert.UnreachableTransfer as exc:
         return None, f"unreachable: {exc}"
     except lambert.RelativisticArc as exc:
         return None, f"too fast for a Newtonian arc: {exc}"
-    except ValueError as exc:
-        # The cached Horizons table bounds both epochs. A long flight can leave
-        # the arrival outside it, which is a missing epoch rather than a missing
-        # solution -- and it has to be reported as such, not extrapolated past.
-        return None, f"epoch not covered by the cached ephemeris: {exc}"
     err = lambert.land_error(r1, sol.v1, tof_days * DAY_S, MU_SUN, r2)
     d_dep = math.sqrt(sum((sol.v1[i] - v_e[i]) ** 2 for i in range(3)))
     d_arr = math.sqrt(sum((sol.v2[i] - v_t[i]) ** 2 for i in range(3)))

@@ -171,13 +171,17 @@ def ensure_table(path: pathlib.Path = CACHE, *, refresh: bool = False,
 
 
 @lru_cache(maxsize=4)
-def _read_table(path: pathlib.Path, stamp: float) -> Table:
-    """Parse the cache once per (file, modification time).
+def _read_table(path: pathlib.Path, mtime_ns: int, size: int) -> Table:
+    """Parse the cache once per (file, nanosecond mtime, byte size).
 
     Reading 27k rows of ASCII ECSV takes long enough to dominate a window scan,
     which asks for Earth, its velocity and the Sun's position on both legs of
-    every pair. Keying on the mtime as well as the path means a refetch is still
-    picked up immediately, so this cannot serve a stale file.
+    every pair. Keying on the file's identity as well as its path means a refetch
+    is picked up immediately, so this cannot serve a stale file.
+
+    ``st_mtime_ns`` rather than the float ``st_mtime``: two rewrites inside one
+    float-mtime tick would collide and the second would serve the first's table.
+    The size is a third, free witness that the bytes changed.
     """
     return Table.read(path, format="ascii.ecsv")
 
@@ -185,7 +189,8 @@ def _read_table(path: pathlib.Path, stamp: float) -> Table:
 def _table(path: pathlib.Path = CACHE) -> Table:
     if not path.exists():
         return ensure_table(path)
-    return _read_table(path, path.stat().st_mtime)
+    st = path.stat()
+    return _read_table(path, st.st_mtime_ns, st.st_size)
 
 
 def _interp(tbl: Table, jd: float, names) -> np.ndarray:

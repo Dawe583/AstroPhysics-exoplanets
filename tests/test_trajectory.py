@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 import pathlib
 import sys
+import re
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
@@ -443,7 +444,25 @@ def test_the_floor_is_not_the_speed_limit_and_the_speed_limit_is():
     try:
         arc_at(86400.0 * 365.25 * 20.0)
     except L.RelativisticArc as exc:
-        assert "c" in str(exc), f"refusal omits the offending speed: {exc}"
+        # "c" appears in "arc" and "conic", so a substring test on it proves
+        # nothing. What matters is that the refusal NAMES the offending speed,
+        # in both units, and that the two figures agree.
+        msg = str(exc)
+        m_c = re.search(r"(\d+\.?\d*)c\b", msg)
+        assert m_c is not None, f"refusal names no speed in units of c: {msg}"
+        m_km_s = re.search(r"(\d+\.?\d*(?:[eE][+-]?\d+)?) km/s", msg)
+        assert m_km_s is not None, f"refusal names no speed in km/s: {msg}"
+        stated_c = float(m_c.group(1))
+        stated_km_s = float(m_km_s.group(1))
+        assert stated_c > L.NEWTONIAN_SPEED_LIMIT_C, (
+            f"refusal reports {stated_c}c, at or below the "
+            f"{L.NEWTONIAN_SPEED_LIMIT_C:g}c ceiling it just refused to cross"
+        )
+        implied_c = stated_km_s / c_km_s
+        assert abs(implied_c - stated_c) <= 0.01 * stated_c, (
+            f"the two figures disagree: {stated_c}c is {implied_c:.4g}c at "
+            f"{c_km_s:.6g} km/s, so the refusal names a speed it does not mean"
+        )
     else:
         raise AssertionError(
             "a 20-year arc at roughly 0.21c was returned as a Newtonian conic"
@@ -463,6 +482,70 @@ def test_the_floor_is_not_the_speed_limit_and_the_speed_limit_is():
         f"a {tof / 86400.0 / 365.25:.0f}-year arc landed {err:.3e} km off a "
         f"target {target_mag:.3e} km away"
     )
+
+
+def test_a_solver_value_error_is_not_reported_as_a_missing_epoch():
+    """lambert's own ValueErrors must propagate, not be renamed as data gaps.
+
+    ``solve_with_reason`` used to hold the four table reads and the solver call
+    in one ``try``, with a bare ``except ValueError`` reading it as "epoch not
+    covered by the cached ephemeris". That silently relabelled a solver bug --
+    a collapsed y, a collinear pair, a negative time of flight -- as a missing
+    data file, and that is the one conclusion the caller cannot recover from:
+    the fix would be "refetch the table", which changes nothing.
+
+    Two assertions, because they fail differently. The monkeypatch is
+    structural: it proves no broad handler can rename a solver ValueError at
+    all. The real negative time of flight is behavioural: it proves the
+    ordinary path still propagates with no patching, so the structural claim
+    does not rest on the patch's own behaviour.
+    """
+    from trajectory import search as SEARCH
+    jd = Time("2026-06-01").jd
+
+    # Out-of-table epochs are still a data problem, and still say so.
+    tbl = earth._table()
+    jds = np.asarray(tbl["datetime_jd"], dtype=float)
+    past = float(jds[-1]) + 365.25 * 5.0
+    _, why = SEARCH.solve_with_reason(past - 10.0, 10.0)
+    assert why is not None and "epoch not covered" in why, (
+        f"an arrival 10 days past the table end reported {why!r}"
+    )
+
+    # A real solver ValueError: a negative time of flight reaches lambert with
+    # both epochs inside the table, so nothing but the solver can raise here.
+    try:
+        SEARCH.solve_with_reason(jd, -10.0)
+    except ValueError as exc:
+        assert "time of flight must be positive" in str(exc), (
+            f"the solver's own message was replaced by {exc!r}"
+        )
+    else:
+        raise AssertionError(
+            "a negative time of flight was returned as a labelled reason "
+            "instead of raising the solver's own error"
+        )
+
+    # Structural: no handler can rename a solver ValueError, whatever it says.
+    real = SEARCH.lambert.lambert
+
+    def boom(*args, **kwargs):
+        raise ValueError("solver landed at z=nan, outside the physical region")
+
+    SEARCH.lambert.lambert = boom
+    try:
+        SEARCH.solve_with_reason(jd, 60.0 * 365.25)
+    except ValueError as exc:
+        assert "outside the physical region" in str(exc), (
+            f"a solver ValueError was renamed {exc!r}"
+        )
+    else:
+        raise AssertionError(
+            "a solver ValueError was swallowed by the epoch handler instead "
+            "of propagating"
+        )
+    finally:
+        SEARCH.lambert.lambert = real
 
 
 def test_a_refusal_says_which_kind_it_was():
