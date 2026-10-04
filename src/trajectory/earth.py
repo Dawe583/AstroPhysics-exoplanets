@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import pathlib
 import re
-
 import time
+from functools import lru_cache
+
 import requests
 
 import numpy as np
@@ -169,8 +170,22 @@ def ensure_table(path: pathlib.Path = CACHE, *, refresh: bool = False,
     return out
 
 
+@lru_cache(maxsize=4)
+def _read_table(path: pathlib.Path, stamp: float) -> Table:
+    """Parse the cache once per (file, modification time).
+
+    Reading 27k rows of ASCII ECSV takes long enough to dominate a window scan,
+    which asks for Earth, its velocity and the Sun's position on both legs of
+    every pair. Keying on the mtime as well as the path means a refetch is still
+    picked up immediately, so this cannot serve a stale file.
+    """
+    return Table.read(path, format="ascii.ecsv")
+
+
 def _table(path: pathlib.Path = CACHE) -> Table:
-    return Table.read(path, format="ascii.ecsv") if path.exists() else ensure_table(path)
+    if not path.exists():
+        return ensure_table(path)
+    return _read_table(path, path.stat().st_mtime)
 
 
 def _interp(tbl: Table, jd: float, names) -> np.ndarray:
