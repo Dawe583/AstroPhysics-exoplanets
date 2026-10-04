@@ -28,6 +28,7 @@ R_EARTH_M = const.R_earth.to_value("m")
 
 from trajectory import kepler as K  # noqa: E402
 from trajectory import lambert as L  # noqa: E402
+from trajectory import ephemeris as E  # noqa: E402
 # ---------------------------------------------------------------------------
 # The bug this file starts from
 # ---------------------------------------------------------------------------
@@ -272,6 +273,60 @@ def test_stumpff_matches_its_closed_forms():
             c3 = (math.sinh(math.sqrt(-z)) - math.sqrt(-z)) / (-z) ** 1.5
         assert abs(L.stumpff_c2(z) - c2) < 1e-15, f"c2 mismatch at z = {z}"
         assert abs(L.stumpff_c3(z) - c3) < 1e-15, f"c3 mismatch at z = {z}"
+
+
+
+# ---------------------------------------------------------------------------
+# Ephemerides
+# ---------------------------------------------------------------------------
+def test_star_position_norm_is_the_distance():
+    """The cartesian position must lie at the parallax distance."""
+    p = E.star_position(E.PROXIMA)
+    r = math.sqrt(sum(c * c for c in p))
+    rel = abs(r - E.PROXIMA.distance_km) / E.PROXIMA.distance_km
+    assert rel < 1e-12, (
+        f"|r| = {r:.6e} km against distance {E.PROXIMA.distance_km:.6e} km"
+    )
+
+
+def test_space_velocity_is_in_kilometres_per_second():
+    r"""Regression: the proper-motion conversion factor is per KILOPARSEC.
+
+    Using parsecs put Proxima at 23 819 km/s instead of 23.8 km/s. Nothing
+    about the geometry changes, so only a unit bound can catch it.
+    """
+    speed = math.sqrt(sum(c * c for c in E.space_velocity_km_s(E.PROXIMA)))
+    assert 5.0 < speed < 200.0, (
+        f"space velocity {speed:.3f} km/s is not a plausible barycentric value "
+        f"for a star 1.3 pc away; check mas/yr -> km/s against kpc, not pc"
+    )
+
+
+def test_semi_amplitude_does_not_yield_an_inclination():
+    r"""$K$ sits at the $i = 90^\circ$ limit, so $\sin i$ is not usable.
+
+    $K_{\max}$ for this period and mass is 1.2257 m/s and the archive quotes
+    $1.226 \pm 0.062$ m/s. The amplitude pins the orbit at the $\sin i = 1$
+    degeneracy rather than measuring an inclination.
+    """
+    P, _, _ = E.PROXIMA_B["P_s"]
+    Mp, _, _ = E.PROXIMA_B["M_kg"]
+    K, _, _ = E.PROXIMA_B["K_m_s"]
+    k_max = E.max_rv_semi_amplitude(P * E.DAY_S, Mp, E.M_TOTAL_KG)
+    assert abs(K / k_max - 1.0) < 0.01, (
+        f"implied sin i = {K / k_max:.4f}; if this drifts away from 1, the "
+        f"archive's K has been revised and the conclusion must be revisited"
+    )
+
+
+def test_orbital_orientation_is_absent_not_guessed():
+    """The numbers a planet ephemeris needs are masked, and stay that way."""
+    assert E.PROXIMA_B["e"][0] == 0.0
+    assert E.PROXIMA_B["e"][1] is None, "e carries no published uncertainty"
+    for attr in ("inclination_deg", "omega_deg", "node_deg", "impact_param"):
+        assert not hasattr(E.PROXIMA_B, attr), (
+            f"PROXIMA_B.{attr} exists; the archive does not publish it"
+        )
 
 
 if __name__ == "__main__":
