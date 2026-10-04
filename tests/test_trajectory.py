@@ -36,7 +36,6 @@ from trajectory import earth  # noqa: E402
 # ---------------------------------------------------------------------------
 # The bug this file starts from
 # ---------------------------------------------------------------------------
-
 def test_capture_dv_grows_with_arrival_speed():
     r"""Capture delta-v must increase with arrival speed.
 
@@ -84,8 +83,6 @@ def test_capture_dv_limiting_behaviour_is_asymptotic():
 # ---------------------------------------------------------------------------
 # Escape speed, against an independent route
 # ---------------------------------------------------------------------------
-
-
 def test_escape_speed_cross_checks_against_explicit_newton():
     r"""$v_{\mathrm{esc}}$ must match a from-scratch computation of $GM_p$.
 
@@ -124,8 +121,6 @@ def test_escape_speed_is_earth_like():
 # ---------------------------------------------------------------------------
 # Distance
 # ---------------------------------------------------------------------------
-
-
 def test_distance_is_consistent_with_the_parallax():
     r"""$d = 1/\pi$ must reproduce the quoted 1.30119 pc from 768.5 mas."""
     from_parallax = 1000.0 / S.PROXIMA["parallax_mas"].value
@@ -147,8 +142,6 @@ def test_distance_in_au_and_ly_are_right():
 # ---------------------------------------------------------------------------
 # Provenance discipline
 # ---------------------------------------------------------------------------
-
-
 def test_absent_fields_stay_absent():
     """Fields the archive does not carry must read None, not a plausible number."""
     assert S.PROXIMA["metallicity_dex"].value is None
@@ -231,6 +224,71 @@ def test_hyperbolic_matches_integrator():
     )
 
 
+def test_hyperbolic_matches_integrator_off_axis():
+    r"""A departure with a radial velocity component, not just a tangential one.
+
+    Every hyperbolic state this file had checked was launched straight
+    tangentially from $(r, 0, 0)$, i.e. with $\mathbf{r}_0\cdot\mathbf{v}_0 = 0$
+    exactly. That is the one value for which the initial-anomaly line is
+    vacuous, so the whole battery was blind to it -- and it was wrong by a
+    factor of 600 there, putting the endpoint $4.2\times10^{10}$ km out, along
+    the radial direction, by an amount that did not change with elapsed time.
+
+    The eccentricity is not the sensitive quantity here. A tangential launch at
+    $e = 10^8$ still agrees to 2e-12 relative; a launch 20 degrees off tangent at
+    $e = 5\times10^5$ is the one that was wrong. So this test sweeps the launch
+    DIRECTION at fixed speed, which is the axis that was never varied.
+    """
+    speed = 21217.6   # the departure speed of the 60-year Earth-to-Proxima arc
+    worst_rel = 0.0
+    for pitch_deg in (5.0, 20.0, 45.0, 70.0, 85.0):
+        pitch = math.radians(pitch_deg)
+        # Rotate in the orbital (x-y) plane, so the out-of-plane velocity stays
+        # zero and the x component really is radial. Rotating out of plane
+        # instead leaves r.v at exactly zero and tests nothing.
+        v = (speed * math.sin(pitch), speed * math.cos(pitch), 0.0)
+        r = (AU, 0.0, 0.0)
+        assert sum(p * q for p, q in zip(r, v)) != 0.0, (
+            "this launch is tangential; the test cannot see the bug it exists for"
+        )
+        for days in (10, 100, 1000, 5000):
+            dt = days * 86400.0
+            an, _ = K.propagate_two_body(r, v, dt, GM)
+            nu, _ = K.propagate_two_body_numeric(r, v, dt, GM, n_steps=400000)
+            worst_rel = max(worst_rel,
+                            math.dist(an, nu) / math.dist(an, (0, 0, 0)))
+    assert worst_rel < 1e-6, (
+        f"an off-axis departure disagrees with the integrator by "
+        f"{worst_rel:.3e} relative"
+    )
+
+
+def test_the_transfer_arc_propagates_back_to_the_target():
+    r"""The end-to-end case the hyperbolic propagator exists to serve.
+
+    The Lambert arc is unbound and leaves radially, so its initial hyperbolic
+    anomaly is large: $\sinh H_0 = 318$ against $0.53$ for the corrected line.
+    Propagated back over its own 60 years, the endpoint must return to the
+    target it was aimed at. This is the check that caught the $4.2\times10^{10}$
+    km offset, and it is the only one in the file that uses a real transfer
+    state rather than a synthetic tangential one.
+    """
+    from trajectory import search as SEARCH
+    jd = 2460400.0
+    tof_s = 86400.0 * 365.25 * 60.0
+    r1 = earth.position_km(jd)
+    r2 = SEARCH.target_barycentric_km(jd + tof_s / 86400.0)
+    sol = L.lambert(r1, r2, tof_s, SEARCH.MU_SUN)
+    an, _ = K.propagate_two_body(r1, sol.v1, tof_s, SEARCH.MU_SUN)
+    err = K.separation(an, r2)
+    target_mag = math.sqrt(sum(c * c for c in r2))
+    assert err < 1e-6 * target_mag, (
+        f"propagating the solver's own velocities for 60 years lands "
+        f"{err:.4e} km from the target {target_mag:.4e} km away, i.e. "
+        f"{err / target_mag:.3e} relative"
+    )
+
+
 def test_hyperbolic_endpoint_is_not_rotated():
     r"""The perifocal axes must not be swapped.
 
@@ -271,7 +329,6 @@ def test_lambert_lands_on_the_target_with_an_independent_integrator():
         assert err < tol_km, (
             f"dt = {days} d landed {err:.4e} km away, tolerance {tol_km}"
         )
-
 
 def test_the_landing_check_step_scales_with_the_flight():
     r"""The step length is bounded, so the check stops growing with $\Delta t$.
@@ -336,6 +393,8 @@ def test_the_landing_check_refuses_a_flight_it_cannot_measure():
         )
 
 
+
+
 def test_stumpff_matches_its_closed_forms():
     r"""$C_2$ and $C_3$ against $\cos$ and $\cosh$, where both are exact."""
     for z in (4.0, -4.0, 25.0, -25.0, 100.0):
@@ -353,8 +412,6 @@ def test_stumpff_matches_its_closed_forms():
 # ---------------------------------------------------------------------------
 # Ephemerides
 # ---------------------------------------------------------------------------
-
-
 def test_star_position_norm_is_the_distance():
     """The cartesian position must lie at the parallax distance."""
     p = E.star_position(E.PROXIMA)
@@ -404,7 +461,6 @@ def test_orbital_orientation_is_absent_not_guessed():
             f"PROXIMA_B.{attr} exists; the archive does not publish it"
         )
 
-
 def test_earth_table_is_heliocentric_where_it_says_it_is():
     r"""Horizons vectors are barycentric; subtracting the Sun gives heliocentric.
 
@@ -444,7 +500,6 @@ def test_earth_position_rejects_dates_outside_the_cache():
             f"JD {bad:.1f} lies outside [{lo:.1f}, {hi:.1f}] but "
             f"position_au answered anyway"
         )
-
 
 def test_a_transfer_faster_than_the_physical_floor_is_refused():
     """A 4.4-year Earth-to-Proxima arc is refused, and says why in a number.
@@ -642,7 +697,6 @@ def test_a_refusal_says_which_kind_it_was():
     assert why_ok is None, f"a solvable pair was refused: {why_ok}"
     assert ok is not None and ok.c3_km2_s2 > 0
 
-
 def test_the_cached_sun_position_must_not_clamp_past_the_table():
     r"""A year outside the cache must fail, not return the last row frozen.
 
@@ -670,7 +724,6 @@ def test_the_cached_sun_position_must_not_clamp_past_the_table():
     # A date inside the table must still work, or the guard is simply broken.
     inside = SEARCH.sun_barycentric_km(0.5 * (jds[0] + last))
     assert all(math.isfinite(c) for c in inside)
-
 
 def test_the_long_way_branch_refuses_rather_than_returning_nonsense():
     """The long way was dead code, and defining its constant alone is not a fix.
@@ -787,6 +840,10 @@ def test_a_sweep_survives_a_degenerate_cell_and_counts_it():
     clean = SEARCH.scan([jd_ok], tofs)
     assert clean.solver_errors == 0, f"an ordinary sweep raised: {clean!r}"
     assert clean.no_window >= 1, f"an ordinary sweep lost a refusal: {clean!r}"
+
+
+
+
 
 
 if __name__ == "__main__":

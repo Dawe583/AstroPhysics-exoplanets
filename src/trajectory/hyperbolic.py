@@ -3,11 +3,21 @@ r"""Hyperbolic two-body propagation, in perifocal coordinates.
 **Why not Lagrange coefficients.** The elliptic branch reconstructs the endpoint
 as $\mathbf{r} = f\mathbf{r}_0 + g\mathbf{v}_0$. Writing the hyperbolic version of
 that was tried and rejected by the integrator: the analytic endpoint sat exactly
-one orbital radius beyond the numeric one in every case, at $e$ from 1.28 to 100
-and over 10 to 1000 days. An offset of precisely $|\mathbf{r}_0|$ is the signature
-of a wrong $f$ or $g$, not of a wrong anomaly -- the anomaly solves to $5\times
-10^{-17}$ residual. Rather than guess which coefficient was wrong, this module
-avoids them: it computes the endpoint in perifocal coordinates and rotates once.
+one orbital radius beyond the numeric one in every case. An offset of precisely
+$|\mathbf{r}_0|$ is the signature of a wrong $f$ or $g$, not of a wrong anomaly.
+Rather than guess which coefficient was wrong, this module avoids them: it
+computes the endpoint in perifocal coordinates and rotates once.
+
+**What "verified" means here, precisely.** This module used to claim
+verification for $e$ from 1.28 to 100 over 10 to 5000 days. That claim was
+carried by four test states, all of them launched purely tangentially, where
+$\mathbf{r}_0\cdot\mathbf{v}_0 = 0$ exactly -- so the line that sets the initial
+anomaly returned zero and could not be wrong. Every eccentricity in that range
+agrees with the independent integrator to 2e-12 relative, and so does every
+eccentricity far outside it, up to $e = 10^8$ on a tangential launch. Eccentricity
+is therefore not what this propagator is sensitive to; the departure's radial
+velocity component is. It was wrong by $4.2\times10^{10}$ km, purely radial and
+independent of elapsed time, the moment $\mathbf{r}_0\cdot\mathbf{v}_0 \ne 0$.
 
     $$\mathbf{e} = \frac{\left(v^2 - \mu/r\right)\mathbf{r} - (\mathbf{r}\cdot\mathbf{v})\mathbf{v}}{\mu},
       \qquad \hat{\mathbf{P}} = \frac{\mathbf{e}}{e}$$
@@ -114,13 +124,22 @@ def propagate_hyperbolic(r, v, dt_s: float, mu: float):
     a_abs = mu / (2.0 * energy)
     a = -a_abs
     p_hat, w_hat, e, hmag = _perifocal_basis(r, v, mu)
-    root_mu = math.sqrt(mu)
 
+    # sinh H0 = (r0 . v0) / (e sqrt(mu |a|)). The square root is of mu TIMES
+    # |a|, because r0.v0 carries km^2/s and only that cancels. It was written
+    # as sqrt(sqrt(mu) * |a|), which is a fourth root and carries km^1.25/s^0.5:
+    # dimensionless by no measure. The ratio came out 600x too large, H0 with
+    # it, and the endpoint 4.2e10 km too far out.
+    #
+    # Every test this module was verified against launched purely tangentially,
+    # where r0.v0 is exactly zero and this line divides 0 by the wrong constant
+    # -- so the error was invisible to all of them. It appears the moment the
+    # departure has a radial velocity component, which is exactly the geometry
+    # an Earth-to-Proxima arc has (r.v = 1.49e12 km^2/s there, not 0).
     rv = sum(p * q for p, q in zip(r, v, strict=True))
-    sinh_H0 = rv / (e * math.sqrt(root_mu * a_abs))
+    sinh_H0 = rv / (e * math.sqrt(mu * a_abs))
     H0 = math.asinh(sinh_H0)
     N0 = e * math.sinh(H0) - H0
-
     n = math.sqrt(mu / (a_abs ** 3))
     H = _solve_hyperbolic(N0 + n * dt_s, e)
 
