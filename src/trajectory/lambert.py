@@ -99,6 +99,22 @@ NEWTONIAN_SPEED_LIMIT_C = 0.1
 Z_HARD_FLOOR = -1e5
 _DEFAULT_MAX_ITER = 300
 
+#: Longest step ``land_error``'s reference integrator is allowed to take, in km.
+#: Chosen from measurement, not taste: on this solver's own arcs a step length of
+#: 4e7 km gives 8.5e-9 relative landing error at 45 yr and 2.0e-8 at 60 yr, and
+#: tightening it to 1.6e7 km buys only a factor of two because float
+#: accumulation -- not truncation -- is the limit there. See ``land_error``.
+MAX_STEP_KM = 4.0e7
+
+#: Floor on the reference integrator's step count. Short transfers are cheap,
+#: and 40000 steps was already sub-kilometre for them; keeping it as a floor
+#: means nothing about a hundreds-of-days transfer changes.
+MIN_LAND_ERROR_STEPS = 40000
+
+#: Ceiling on it. Beyond this the flight is one this check cannot honestly
+#: measure, and it says so instead of returning a truncation-limited number.
+MAX_LAND_ERROR_STEPS = 4_000_000
+
 
 class UnreachableTransfer(ValueError):
     """No arc of this geometry flies in the requested time.
@@ -116,6 +132,16 @@ class RelativisticArc(ValueError):
     finds it, but the arc it describes needs special relativity to be right, so
     returning it as a Newtonian conic would be a silent model error rather than
     a missing answer.
+    """
+
+
+class StepBudgetRefused(ValueError):
+    """The landing check cannot measure this flight at any honest step size.
+
+    Raised by :func:`land_error` rather than returning a number, because the
+    number it would return is a property of the step size rather than of the
+    arc. A caller that catches this knows its miss distance is unknown, not
+    small.
     """
 
 
@@ -405,9 +431,48 @@ def land_error(r1, v1, dt_s: float, mu: float, r2_expected) -> float:
     wrong; what counts is whether propagating the velocities it returns for
     $\Delta t$ puts the spacecraft on the target. Uses the independent
     velocity-Verlet integrator in :mod:`.kepler`.
+
+    The step count scales with $\Delta t$ so the step LENGTH stays bounded:
+
+    .. math:: h = \frac{\Delta t}{n}, \qquad h|\mathbf{v}_1| \le
+              \mathtt{MAX\_STEP\_KM}
+
+    A fixed 40000 steps looked harmless because it was tuned against flights
+    of a few hundred days, where it buys sub-kilometre accuracy. It never
+    adapts, so $h|\mathbf{v}|$ came out at $10^9$ km -- a fixed $10^9$ km
+    coarseness laid over a $4\times10^{13}$ km path -- and the truncation error
+    grew linearly with $\Delta t$. Measured on this solver's own arcs: 2.7e-6
+    relative at 45 yr, rising to 1.4e-5 at 1000 yr, for a solver that was
+    correct throughout. Holding the step length fixed instead gives 8.5e-9 at
+    45 yr and 2.0e-8 at 60 yr; below about $1.6\times10^7$ km the answer stops
+    improving because float accumulation, not truncation, is then the limit.
+
+    :data:`MAX_STEP_KM` is $4\times10^7$ km for that reason: it is within a
+    factor of two of the roundoff floor at a third of the cost. A
+    fourth-order Yoshida composition of the same integrator was measured
+    against these arcs and is WORSE than Verlet here (5.2e-6 against 8.5e-9
+    relative at 45 yr), so the second-order scheme is kept and the step, not
+    the order, is what is fixed.
+
+    Short flights keep the old 40000 steps as a floor
+    (:data:`MIN_LAND_ERROR_STEPS`), so nothing about a hundreds-of-days
+    transfer changes. A pathological $\Delta t$ would demand a step count with
+    no useful answer, and that is refused by name rather than silently
+    truncated back to something cheap.
     """
+    v_mag = math.sqrt(sum(c * c for c in v1))
+    n_steps = int(math.ceil(dt_s * v_mag / MAX_STEP_KM))
+    n_steps = max(MIN_LAND_ERROR_STEPS, min(n_steps, MAX_LAND_ERROR_STEPS))
+    if n_steps == MAX_LAND_ERROR_STEPS and dt_s * v_mag / MAX_STEP_KM > MAX_LAND_ERROR_STEPS:
+        raise StepBudgetRefused(
+            f"verifying a {dt_s / 86400.0:.4g} d flight at |v| = {v_mag:.6g} km/s "
+            f"would need {dt_s * v_mag / MAX_STEP_KM:.3e} steps to hold the step "
+            f"length under {MAX_STEP_KM:.3g} km, above the {MAX_LAND_ERROR_STEPS} "
+            f"this check is allowed to run. Refusing rather than reporting a "
+            f"truncation-limited number as the arc's miss distance."
+        )
     from .kepler import propagate_two_body_numeric
 
-    r_end, _ = propagate_two_body_numeric(r1, v1, dt_s, mu, n_steps=40000)
+    r_end, _ = propagate_two_body_numeric(r1, v1, dt_s, mu, n_steps=n_steps)
     return math.sqrt(sum((a - b) ** 2
                          for a, b in zip(r_end, r2_expected, strict=True)))

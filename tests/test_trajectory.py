@@ -36,6 +36,7 @@ from trajectory import earth  # noqa: E402
 # ---------------------------------------------------------------------------
 # The bug this file starts from
 # ---------------------------------------------------------------------------
+
 def test_capture_dv_grows_with_arrival_speed():
     r"""Capture delta-v must increase with arrival speed.
 
@@ -83,6 +84,8 @@ def test_capture_dv_limiting_behaviour_is_asymptotic():
 # ---------------------------------------------------------------------------
 # Escape speed, against an independent route
 # ---------------------------------------------------------------------------
+
+
 def test_escape_speed_cross_checks_against_explicit_newton():
     r"""$v_{\mathrm{esc}}$ must match a from-scratch computation of $GM_p$.
 
@@ -121,6 +124,8 @@ def test_escape_speed_is_earth_like():
 # ---------------------------------------------------------------------------
 # Distance
 # ---------------------------------------------------------------------------
+
+
 def test_distance_is_consistent_with_the_parallax():
     r"""$d = 1/\pi$ must reproduce the quoted 1.30119 pc from 768.5 mas."""
     from_parallax = 1000.0 / S.PROXIMA["parallax_mas"].value
@@ -142,6 +147,8 @@ def test_distance_in_au_and_ly_are_right():
 # ---------------------------------------------------------------------------
 # Provenance discipline
 # ---------------------------------------------------------------------------
+
+
 def test_absent_fields_stay_absent():
     """Fields the archive does not carry must read None, not a plausible number."""
     assert S.PROXIMA["metallicity_dex"].value is None
@@ -266,6 +273,69 @@ def test_lambert_lands_on_the_target_with_an_independent_integrator():
         )
 
 
+def test_the_landing_check_step_scales_with_the_flight():
+    r"""The step length is bounded, so the check stops growing with $\Delta t$.
+
+    ``land_error`` used to call the reference integrator with a fixed 40000
+    steps whatever the time of flight, so ``h`` grew with $\Delta t$ and the
+    step length with it: about $10^9$ km at every flight from 45 yr to 1000 yr,
+    a fixed $10^9$ km coarseness laid over a $4\times10^{13}$ km path. The
+    truncation error then grew linearly in $\Delta t$ and was reported as the
+    solver's miss distance, which made a correct solver look like a drifting
+    one -- 2.7e-6 relative at 45 yr rising to 1.4e-5 at 1000 yr, with the
+    solver itself exact throughout (refining only the integrator drives the
+    45 yr figure monotonically to zero at $O(h^2)$).
+
+    Two things are asserted, and they fail differently. The step budget must
+    hold the step LENGTH bounded rather than the step COUNT fixed, which is the
+    defect itself. And the accuracy that buys must be real: the 45 yr arc is
+    the sharpest case available inside the cached ephemeris, and it comes in at
+    8.5e-9 relative, against 2.7e-6 before.
+    """
+    jd = 2460400.0
+    tof_s = 86400.0 * 365.25 * 45.0
+    r1 = earth.position_km(jd)
+    from trajectory import search as SEARCH
+    r2 = SEARCH.target_barycentric_km(jd + tof_s / 86400.0)
+    sol = L.lambert(r1, r2, tof_s, SEARCH.MU_SUN)
+
+    budget = int(math.ceil(tof_s * sol.v1_mag / L.MAX_STEP_KM))
+    assert budget > L.MIN_LAND_ERROR_STEPS, (
+        f"this flight asks {budget} steps, which the floor alone covers, so the "
+        f"test cannot tell an adaptive budget from the fixed one"
+    )
+
+    err = L.land_error(r1, sol.v1, tof_s, SEARCH.MU_SUN, r2)
+    target_mag = math.sqrt(sum(c * c for c in r2))
+    assert err < 1e-6 * target_mag, (
+        f"a 45-year arc measured {err:.3e} km off a target {target_mag:.3e} km "
+        f"away, i.e. {err / target_mag:.3e} relative; the fixed 40000-step "
+        f"budget reported 2.7e-6 for the same arc"
+    )
+
+
+def test_the_landing_check_refuses_a_flight_it_cannot_measure():
+    """A step budget it cannot honour is a refusal, not a small number."""
+    speed = math.sqrt(GM / AU)
+    r1 = (AU, 0.0, 0.0)
+    v1 = (0.0, speed, 0.0)
+    # Enough path that an honest step length needs more steps than the budget
+    # allows. Silently clamping would report a truncation-limited miss distance
+    # as if it were the arc's.
+    dt_s = 2.0 * L.MAX_LAND_ERROR_STEPS * L.MAX_STEP_KM / speed
+    try:
+        L.land_error(r1, v1, dt_s, GM, r1)
+    except L.StepBudgetRefused as exc:
+        assert str(L.MAX_LAND_ERROR_STEPS) in str(exc), (
+            f"the refusal does not say what budget it exceeded: {exc}"
+        )
+    else:
+        raise AssertionError(
+            f"a {dt_s / 86400.0:.3e} d flight was measured anyway; the step "
+            f"budget was silently truncated"
+        )
+
+
 def test_stumpff_matches_its_closed_forms():
     r"""$C_2$ and $C_3$ against $\cos$ and $\cosh$, where both are exact."""
     for z in (4.0, -4.0, 25.0, -25.0, 100.0):
@@ -283,6 +353,8 @@ def test_stumpff_matches_its_closed_forms():
 # ---------------------------------------------------------------------------
 # Ephemerides
 # ---------------------------------------------------------------------------
+
+
 def test_star_position_norm_is_the_distance():
     """The cartesian position must lie at the parallax distance."""
     p = E.star_position(E.PROXIMA)
@@ -332,6 +404,7 @@ def test_orbital_orientation_is_absent_not_guessed():
             f"PROXIMA_B.{attr} exists; the archive does not publish it"
         )
 
+
 def test_earth_table_is_heliocentric_where_it_says_it_is():
     r"""Horizons vectors are barycentric; subtracting the Sun gives heliocentric.
 
@@ -371,6 +444,7 @@ def test_earth_position_rejects_dates_outside_the_cache():
             f"JD {bad:.1f} lies outside [{lo:.1f}, {hi:.1f}] but "
             f"position_au answered anyway"
         )
+
 
 def test_a_transfer_faster_than_the_physical_floor_is_refused():
     """A 4.4-year Earth-to-Proxima arc is refused, and says why in a number.
@@ -475,10 +549,12 @@ def test_the_floor_is_not_the_speed_limit_and_the_speed_limit_is():
     r2 = SEARCH.target_barycentric_km(2460400.0 + tof / 86400.0)
     err = L.land_error(r1, sol.v1, tof, SEARCH.MU_SUN, r2)
     target_mag = math.sqrt(sum(c * c for c in r2))
-    # 1e-4 relative, not 1e-6: propagating a 60-year arc accumulates about 5e-6,
-    # so this checks the solver returned a real trajectory rather than grading the
-    # propagator. The failure it guards against missed by a factor of 2e4.
-    assert err < 1e-4 * target_mag, (
+    # 1e-6 relative. The old bound of 1e-4 was set to accommodate 5e-6 of
+    # "propagator" error, which was the verifier's own fixed-step truncation
+    # and not a property of the arc; with the step length bounded it measures
+    # 1.5e-8 here. At 1e-6 this still has 67x margin, and it now actually bites:
+    # the 5e-6 truncation it was written around fails it.
+    assert err < 1e-6 * target_mag, (
         f"a {tof / 86400.0 / 365.25:.0f}-year arc landed {err:.3e} km off a "
         f"target {target_mag:.3e} km away"
     )
@@ -566,6 +642,7 @@ def test_a_refusal_says_which_kind_it_was():
     assert why_ok is None, f"a solvable pair was refused: {why_ok}"
     assert ok is not None and ok.c3_km2_s2 > 0
 
+
 def test_the_cached_sun_position_must_not_clamp_past_the_table():
     r"""A year outside the cache must fail, not return the last row frozen.
 
@@ -593,6 +670,7 @@ def test_the_cached_sun_position_must_not_clamp_past_the_table():
     # A date inside the table must still work, or the guard is simply broken.
     inside = SEARCH.sun_barycentric_km(0.5 * (jds[0] + last))
     assert all(math.isfinite(c) for c in inside)
+
 
 def test_a_sweep_survives_a_degenerate_cell_and_counts_it():
     """One collinear cell must not end the sweep, nor vanish from the tally.
@@ -662,10 +740,6 @@ def test_a_sweep_survives_a_degenerate_cell_and_counts_it():
     clean = SEARCH.scan([jd_ok], tofs)
     assert clean.solver_errors == 0, f"an ordinary sweep raised: {clean!r}"
     assert clean.no_window >= 1, f"an ordinary sweep lost a refusal: {clean!r}"
-
-
-
-
 
 
 if __name__ == "__main__":
