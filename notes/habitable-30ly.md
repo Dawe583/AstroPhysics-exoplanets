@@ -194,18 +194,28 @@ $$
 
 | planet | $d$ ly | $t_\mathrm{c}$ yr | $T$ at $0.1c$ yr | $T$ at $0.01c$ yr | $g$ m s$^{-2}$ | $g/g_\oplus$ | $P$ d |
 |---|---|---|---|---|---|---|---|
-| Proxima Cen b | 4.24 | 0.399 | 4.0 | 39.9 | 9.94 | 1.01 | 11.185 |
-| GJ 1061 d | 11.98 | 1.126 | 11.3 | 112.6 | 12.16 | 1.24 | 13.066 |
-| Teegarden's Star c | 12.49 | 1.196 | 12.0 | 119.6 | 9.89 | 1.01 | 11.416 |
-| Teegarden's Star b | 12.49 | 1.196 | 12.0 | 119.6 | 10.31 | 1.05 | 4.906 |
-| GJ 1002 b | 15.81 | 1.488 | 14.9 | 148.8 | 9.97 | 1.02 | 10.347 |
-| GJ 251 c | 18.20 | 1.711 | 17.1 | 171.1 | 11.73 | 1.20 | 53.647 |
-| GJ 273 b | 19.31 | 1.822 | 18.2 | 182.2 | 12.42 | 1.27 | 18.650 |
-| Gl 725 B c | 22.32 | 2.098 | 21.0 | 209.8 | 12.09 | 1.23 | 37.900 |
-| GJ 3378 b | 25.19 | 2.368 | 23.7 | 236.8 | 12.93 | 1.32 | 21.450 |
+| Proxima Cen b | 4.24 | 4.244 | 42.4 | 424.4 | 9.94 | 1.01 | 11.185 |
+| GJ 1061 d | 11.98 | 11.980 | 119.8 | 1198.0 | 12.16 | 1.24 | 13.066 |
+| Teegarden's Star c | 12.49 | 12.490 | 124.9 | 1249.0 | 9.89 | 1.01 | 11.416 |
+| Teegarden's Star b | 12.49 | 12.490 | 124.9 | 1249.0 | 10.31 | 1.05 | 4.906 |
+| GJ 1002 b | 15.81 | 15.810 | 158.1 | 1581.0 | 9.97 | 1.02 | 10.347 |
+| GJ 251 c | 18.20 | 18.200 | 182.0 | 1820.0 | 11.73 | 1.20 | 53.647 |
+| GJ 273 b | 19.31 | 19.310 | 193.1 | 1931.0 | 12.42 | 1.27 | 18.650 |
+| Gl 725 B c | 22.32 | 22.320 | 223.2 | 2232.0 | 12.09 | 1.23 | 37.900 |
+| GJ 3378 b | 25.19 | 25.190 | 251.9 | 2519.0 | 12.93 | 1.32 | 21.450 |
 
-$c = 0.3066\ \mathrm{pc\,yr^{-1}}$, $g_\oplus = 9.80665\ \mathrm{m\,s^{-2}}$, both
-`quoted` from `astropy.constants`.
+$c = 0.3066\ \mathrm{pc\,yr^{-1}} = 1\ \mathrm{ly\,yr^{-1}}$ exactly, both `quoted`
+from `astropy.constants`, and $g_\oplus = 9.80665\ \mathrm{m\,s^{-2}}$.
+
+**An earlier version of this table divided the parsec distance by the
+$\mathrm{pc} \to \mathrm{ly}$ factor a second time**, so every $t_\mathrm{c}$
+entry was low by $3.2616^2 = 10.64$ and Proxima b read as 0.399 yr and 4.0 yr
+at $0.1c$ rather than 4.244 yr and 42.4 yr. The error was invisible in the
+ratio between the columns — $t_\mathrm{c}$ and $T$ at $0.1c$ were consistent
+with each other and both wrong — which is why it survived a file that
+otherwise checks every number against its source. `c = 1 ly/yr` is exact, so
+$t_\mathrm{c}$ in years is numerically the distance in light-years; a column
+that does not read back as $d$ is wrong.
 
 Gravity is the one number here that is **within reach of habitable**: all ten land
 between $1.01$ and $1.32\,g_\oplus$. That is a genuine, cheap, defensible result.
@@ -227,7 +237,16 @@ the rule was demoted, not because the physics changed.
 | $M_p$ | 1.055 $M_\oplus$ |
 | $R_p$ | 1.02 $R_\oplus$ |
 | $g$ | 9.94 m s$^{-2}$ = 1.01 $g_\oplus$ |
-| travel at $0.1c$ | 4.0 yr |
+| travel at $0.1c$ | 42.4 yr |
+
+**The travel time is 42.4 yr, and that number matters more than it looks.** An
+earlier version of this table said 4.0 yr, having applied the
+$\mathrm{pc} \to \mathrm{ly}$ factor twice to $t_\mathrm{c}$ in §2.3. At 42.4 yr
+the geometric floor $d/(0.1c)$ sits exactly at the Newtonian speed ceiling the
+solver enforces, which is why `notes/mission/orbiter-paper-report.md` §3.1
+finds 42.00 yr and the 42.44 yr floor both *refused*. This file is a habitability
+filter and does not model the transfer; it records the light-crossing time and
+the two constant-speed travel times, and the mission file owns the trajectory.
 
 The reason rule 1.5 could not be trusted with this target:
 

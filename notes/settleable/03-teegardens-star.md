@@ -117,9 +117,15 @@ question these files cannot answer.
    1.11; c is at $S = 0.350$ against an inner limit of 0.35. Both are one step from
    falling out, and the band itself is a conservative solar scaling rather than an
    M-dwarf one.
-4. **$T_\mathrm{eq}$ assumes $A = 0$.** The bare equilibrium temperature here is
-   several hundred kelvin above the quoted values, so the numbers already assume a
-   substantial albedo — an assumption, not a measurement.
+4. **$T_\mathrm{eq}$ assumes $A = 0$.** The bare values are 314.9, 237.6 and
+   180.2 K for b, c and d against the quoted 277, 209 and 159 K — 13–14 % above
+   each, not the "several hundred kelvin" an earlier version of this entry
+   claimed. That claim came from dividing $R_\star$ in solar radii by $a$ in AU
+   without converting, off by 14.7×. The corrected quotient is a uniform 0.40
+   for all three planets of this star, which is the tell: an albedo belongs to a
+   surface, and b at 0.026 AU and d at 0.079 AU receive fluxes differing by 2.8×
+   yet return the same number. It is a stellar-parameter offset, not an
+   atmosphere. See `notes/mission/orbiter-paper-report.md` §3.7.
 5. **No radial-velocity time series.** `data/rv/` is empty.
 6. **The radii are mass-radius inferences**; none of these planets transits.
 7. **d is the coldest survivor rejected**: $T_\mathrm{eq} = 159$ K and $S = 0.120$,

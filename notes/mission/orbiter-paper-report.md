@@ -225,25 +225,54 @@ The numbers agree to about a sigma. What survives is the width: $S$ at this
 planet is known only to roughly ±30 %, because $\sigma_{R_\star}$ is 21 % and
 enters $S$ linearly while $\sigma_{T_\star}$ enters to the fourth power.
 
-### 3.7 The implied albedo is a real result
+### 3.7 The implied albedo is not a result about the planet
 
 The textbook equilibrium temperature already assumes full redistribution — the
 $2a$ in the denominator is where the factor of four went:
 
 $$T_{\rm eq} = T_\star\left(\frac{R_\star}{2a}\right)^{1/2}(1-A)^{1/4}$$
 
-With $A = 0$ this gives **238.48 K**, against the archive's 218.0 K. These are
-consistent, once the albedo is solved for:
+With $A = 0$ and the quoted $T_\star$, $R_\star$, $a_p$ this gives **238.48 K**,
+against the archive's 218.0 K. Solving for the albedo:
 
 $$A = 1 - \left(\frac{218.0}{238.48}\right)^4 = \mathbf{0.302}$$
 
-**`notes/settleable/01-alpha-centauri.md` assumed $A = 0$ throughout, and that
-premise is what needs correcting — not the archive.** The consequence is not
-cosmetic: an M dwarf's habitable zone sits closer in than an $A = 0$
-calculation suggests, so an inner edge drawn from `pl_eqt` is warmer than that
-note's premise implies.
+**An earlier version of this report called that 0.302 "a real result" and
+declared the $A = 0$ premise in `notes/settleable/01-alpha-centauri.md` the
+thing to correct. That reading is wrong, and the error is worth recording
+because it produced a confident claim about an atmosphere from a number that
+measures a star.**
 
-This does not rescue §3.6. That gap is in $S$, and $S$ carries no albedo.
+A Bond albedo is a property of a *surface*. Proxima b and Proxima d sit at
+0.04848 and 0.02881 AU and receive fluxes differing by a factor of 2.83, yet
+both return an implied albedo of **0.302 and 0.310** — a spread of 0.008,
+against the 0.0005 that the printed precision of `pl_orbsmax` and `pl_eqt`
+permits. Two surfaces 2.83x apart in received flux do not share an albedo to
+three decimals.
+
+The same flatness holds across the whole snapshot. Of the 636 stars in
+`data/transits/exoplanets_pscomp.ecsv` carrying two or more planets with
+`st_teff`, `st_rad`, `pl_orbsmax` and `pl_eqt` all present, the **median
+within-star spread of implied albedo is 0.0035**, while the implied albedos
+**range from 0.000 to 0.90 between stars** — a factor of 260. A quantity that
+is constant inside a system and varies only between systems is a stellar
+parameter, not a planetary one.
+
+The mechanism is a provenance split inside a single archive row. `pl_eqt` is
+computed by the archive from the *discovery reference's* adopted $L_\star$;
+`st_teff` and `st_rad` come from the host-star table. Where those two
+luminosities disagree, their ratio lands in the $(1-A)^{1/4}$ slot and is
+indistinguishable from an albedo. Here the whole offset is absorbed by
+$R_\star = 0.1178\,R_\odot$ against the quoted $0.141 \pm 0.021$ —
+**1.10 $\sigma_{R_\star}$**.
+
+So the correction to the note is narrower than it first appeared, and in the
+other direction: **the $A = 0$ premise stands, and the missing statement is
+that the archive's own columns are not self-consistent for this row.** §3.6
+reports the same defect through $S$; it is one finding seen through two
+columns, not two findings, since both are derived from the disputed $L_\star$.
+`implied_albedo_is_per_star` in `src/trajectory/arrival.py` is the test, and
+`test_the_implied_albedo_is_a_stellar_offset_not_a_surface` asserts it.
 
 ---
 
@@ -330,9 +359,10 @@ Ranked by how much each would move the answer.
    determination en route. No solver accuracy fixes either.
 4. **The orbit is not the variable.** 3 km s⁻¹ of Oberth gain on a
    28 000 km s⁻¹ requirement is not a design freedom.
-5. **Two premises in the existing notes need revising**: $A = 0$ in
-   `settleable/01-alpha-centauri.md` (§3.7), and the 42 yr minimum flight time
-   (§3.1).
+5. **One premise in the existing notes needs revising, and it is the 42 yr
+   flight time** (§3.1), not the albedo. The $A = 0$ correction this section
+   previously called for is withdrawn in §3.7: the 0.302 is a stellar-parameter
+   offset, so `settleable/01-alpha-centauri.md`'s premise stands.
 
 ---
 
@@ -353,6 +383,9 @@ now guarded by a test.
 | `zip(..., strict=True)` on staggered sequences | `ValueError` at import | the module runs |
 | `kepler.CIRCULAR_EPS` below the resolution floor | 1e-12 threshold against a 1.5e-8 floor | floor measured |
 | $v_{\infty,\rm dep} = 84.1$ km/s assumed | $C_3$ understated 340× | measured against the solver |
+| $R_\star$ in $R_\odot$ divided by $a$ in AU | bare $T_{\rm eq}$ off by 14.7×; "3390 K" and "10 400 K" in two notes, and with them a fabricated "high albedo" for GJ 486 b whose true implied value is *impossible* | $R_\odot$ and AU converted before the ratio |
+| $\mathrm{pc} \to \mathrm{ly}$ factor applied twice | $t_c$ understated 10.64×; Proxima b read as 0.399 yr and 4.0 yr at 0.1c instead of 4.244 and 42.4 | $t_c = d/c$ against $c = 1\ \mathrm{ly/yr}$ |
+| per-star quantity read as a per-planet one | 0.302 called "a real result" about Proxima b's surface | within-star vs between-star spread |
 
 ---
 
@@ -361,7 +394,7 @@ now guarded by a test.
 ```
 cd ~/Developer/AstroPhysics
 
-# the whole suite: 68 tests
+# the whole suite: 70 tests
 .venv/bin/python exoplanets/tests/test_trajectory.py
 
 # every derived number in this report

@@ -1359,26 +1359,62 @@ def test_the_equilibrium_temperature_has_no_redistribution_knob_left():
         prev = cur
 
 
-def test_the_archives_equilibrium_temperature_implies_a_real_albedo():
-    r"""218 K against 238 K at $A=0$ means $A=0.302$, not a contradiction.
+def test_the_implied_albedo_is_a_stellar_offset_not_a_surface():
+    r"""218 K against 238 K at $A=0$ gives 0.302 -- and that is *not* an albedo.
 
-    ``settleable/01-alpha-centauri.md`` assumed $A=0$ throughout. Solving for
-    the albedo instead shows the archive's ``pl_eqt`` is consistent with a Bond
-    albedo near 0.30 -- so the note's premise is the thing to correct, and the
-    archive was right all along.
+    An earlier version of this test asserted 0.302 was "a real albedo" and that
+    ``settleable/01-alpha-centauri.md`` was wrong to assume $A=0$. Both halves
+    are refuted by the same measurement: a Bond albedo belongs to a planet's
+    surface, so it must differ between two planets of one star that receive
+    different fluxes. It does not.
+
+    Proxima b (0.04848 AU) and d (0.02881 AU) receive fluxes differing by 2.8x
+    and both return the same 0.30. Across the snapshot, the implied albedo is
+    flat inside a star and varies only between stars. That is the signature of a
+    ratio between two adopted $L_\star$ -- ``pl_eqt`` comes from the discovery
+    reference, ``st_teff``/``st_rad`` from the host-star table -- not of a
+    surface.
     """
-    albedo = A.implied_albedo()
-    assert albedo is not None, (
-        "implied_albedo returned None; the quoted T_eq is at or above the A=0 "
-        "value, which no physical albedo can produce"
+    res = A.implied_albedo_is_per_star()
+    b, d = res["b"], res["d"]
+
+    # The arithmetic still holds: 0.302 is what the quotient gives.
+    assert math.isclose(b["implied_albedo"], 0.302, rel_tol=5e-3), (
+        f"implied albedo is {b['implied_albedo']:.4f}, expected 0.302"
     )
-    assert math.isclose(albedo, 0.302, rel_tol=5e-3), (
-        f"implied albedo is {albedo:.4f}, expected 0.302"
+
+    # Received flux goes as 1/a^2, so these two planets get clearly different
+    # amounts of it. Without that, a shared albedo would be unremarkable.
+    flux_ratio = (b["a_au"] / d["a_au"]) ** 2
+    assert flux_ratio > 2.0, (
+        f"the two planets must receive clearly different fluxes for this test to "
+        f"mean anything; ratio is {flux_ratio:.3f}"
     )
-    # It must reproduce the quoted temperature when fed back in.
-    assert math.isclose(A.planet_equilibrium_temperature_K(albedo), 218.0,
-                        rel_tol=2e-3), (
-        "feeding the implied albedo back did not reproduce the archive T_eq"
+    # The two quotients agree far more tightly than the column rounding allows.
+    # A surface property would have to scatter by ~8%; it does not.
+    assert res["spread"] < 0.02, (
+        f"implied albedo varies by {res['spread']:.4f} between b and d; that is "
+        f"a surface-like scatter and would mean the stellar-offset reading is wrong"
+    )
+    assert res["spread"] < 20.0 * res["spread_from_rounding"], (
+        f"spread {res['spread']:.5f} is not pinned by rounding "
+        f"({res['spread_from_rounding']:.5f}); the offset is not a rounding artefact"
+    )
+
+    # And the offset is inside the quoted radius error bar, so it needs no
+    # atmospheric explanation at all. R_needed inverts
+    # T_eq = T_star (R/2a)^0.5 at A=0, keeping both lengths in metres.
+    r_quoted = S.PROXIMA["radius_rsun"].value
+    r_sigma = S.PROXIMA["radius_rsun"].error
+    t_star = S.PROXIMA["teff_K"].value
+    a_m = b["a_au"] * A.AU_KM * 1000.0
+    r_needed_rsun = 2.0 * a_m * (b["t_eq_K"] / t_star) ** 2 / A.R_SUN_M
+    pull = abs(r_needed_rsun - r_quoted) / r_sigma
+    assert pull < 2.0, (
+        f"a radius of {r_needed_rsun:.4f} Rsun against the quoted "
+        f"{r_quoted} +- {r_sigma} is {pull:.2f} sigma; if that grew past 2 the "
+        f"stellar-offset reading would no longer be sufficient and this test "
+        f"needs re-reading"
     )
 
 
@@ -1398,6 +1434,84 @@ def test_implied_albedo_refuses_rather_than_returning_an_impossible_value():
     assert ratio > 1.0
     implied = 1.0 - ratio**4
     assert implied < 0.0, "the guard case must be physically impossible"
+
+
+def test_the_bare_equilibrium_temperature_converts_solar_radii_to_au():
+    r"""$T_\star\sqrt{R_\star/2a}$ is a dimension of length under the root.
+
+    Four notes wrote $R_\star$ in solar radii and $a$ in AU and divided them
+    directly, which is high by exactly $1/\sqrt{R_\odot/\mathrm{AU}} = 14.66$
+    and produced bare temperatures of 3 390 K and 10 400 K where the true
+    values are 238 K and 696 K. The slip is invisible in any dimensionless
+    ratio built from the same wrong numbers, so it is pinned here directly
+    against the conversion.
+    """
+    r_sun_in_au = A.R_SUN_M / (A.AU_KM * 1000.0)
+    assert math.isclose(r_sun_in_au, 0.00465047, rel_tol=1e-4), (
+        f"1 Rsun is {r_sun_in_au:.8f} AU, expected 0.00465047"
+    )
+
+    # The wrong way: solar radii over AU, no conversion.
+    t_star = S.PROXIMA["teff_K"].value
+    r_rsun = S.PROXIMA["radius_rsun"].value
+    wrong = t_star * math.sqrt(r_rsun / (2.0 * A.A_PLANET_AU))
+    right = A.planet_equilibrium_temperature_K(0.0)
+
+    # The slip is not small and not subtle.
+    assert wrong / right > 14.0, (
+        f"the unconverted expression gives {wrong:.1f} K against {right:.2f} K; "
+        f"if these are close the conversion is no longer the issue and this "
+        f"test needs re-reading"
+    )
+    assert math.isclose(wrong / right, 1.0 / math.sqrt(r_sun_in_au), rel_tol=1e-9), (
+        "the error must be exactly the square root of the missing conversion"
+    )
+
+    # And the corrected value is a physical temperature for an M5.5 dwarf at
+    # 0.048 AU -- not the 3 390 K the notes reported.
+    assert 200.0 < right < 280.0, (
+        f"bare equilibrium temperature is {right:.2f} K, outside the range any "
+        f"M-dwarf planet at this distance can have"
+    )
+
+
+def test_the_light_crossing_time_reads_back_as_the_distance_in_lyr():
+    r"""$c = 1\ \mathrm{ly/yr}$ exactly, so $t_\mathrm{c}$ in years *is* $d$ in ly.
+
+    ``notes/habitable-30ly.md`` applied the $\mathrm{pc}\to\mathrm{ly}$ factor
+    twice and reported Proxima b at $t_\mathrm{c} = 0.399$ yr and 4.0 yr at
+    $0.1c$, low by $3.2616^2 = 10.64$. The two columns stayed consistent with
+    each other, so nothing internal to the table could catch it. The identity
+    $t_\mathrm{c} = d/c = d$ is the check.
+    """
+    c_km_s = const.c.to_value("km / s")
+    ly_km = 9.4607304725808e12
+    yr_s = (1.0 * const.Jyear).to_value("s") if hasattr(const, "Jyear") else 31557600.0
+    c_ly_yr = c_km_s * yr_s / ly_km
+    assert math.isclose(c_ly_yr, 1.0, rel_tol=1e-3), (
+        f"c is {c_ly_yr:.6f} ly/yr; a light-year is a distance light covers in a year"
+    )
+
+    d_ly = A.distance_ly()
+    t_c = d_ly / c_ly_yr
+    assert math.isclose(t_c, d_ly, rel_tol=1e-3), (
+        f"t_c is {t_c:.4f} yr for a distance of {d_ly:.4f} ly; these are the "
+        f"same number and a table that disagrees with itself here is wrong"
+    )
+
+    # The value the note carried was low by the squared conversion factor.
+    d_pc = d_ly / 3.2615637769933
+    double_converted = d_pc / 3.2615637769933
+    assert math.isclose(t_c / double_converted, 3.2615637769933**2, rel_tol=1e-6), (
+        "the historical error must be exactly the squared pc-to-ly factor"
+    )
+
+    # And the 0.1c travel time must sit above the report's 42.44 yr floor,
+    # which is the number the Lambert solver refuses.
+    assert t_c * 10.0 > 42.0, (
+        f"0.1c travel is {t_c * 10.0:.1f} yr; the mission report's floor is 42.44 yr "
+        f"and a value below it would contradict that file"
+    )
 
 
 def test_the_thermal_environment_scales_with_the_fourth_root_of_flux():

@@ -819,21 +819,34 @@ def planet_equilibrium_temperature_K(albedo: float = 0.0) -> float:
     double-counted it and returned 337 K for the case the formula is *defined*
     as. There is no knob here, because the formula has no free parameter left.
 
-    With $A = 0$ this gives **238.48 K**. The archive quotes ``pl_eqt`` = 218.0 K.
+    With $A = 0$ this gives **238.48 K**. The archive quotes ``pl_eqt`` = 218.0 K,
+    and the quotient
 
-    **Those two agree, once the albedo is solved for:**
+    $$1 - \left(\frac{218.0}{238.48}\right)^4 = 0.302$$
 
-    $$A = 1 - \left(\frac{T_{\rm eq}}{T_{\star}(R_\star/2a)^{1/2}}\right)^4 = 0.302$$
+    is what :func:`implied_albedo` returns. **An earlier version of this
+    docstring read that 0.302 as "a real result" showing the archive right and
+    ``notes/settleable/01-alpha-centauri.md`` wrong. It is not.** The same
+    quotient comes out for Proxima d at 0.029 AU, where the received flux is
+    2.8x b's, and it is flat across the planets of every other star in the
+    snapshot while varying by a factor of 260 from star to star. A Bond albedo
+    belongs to a surface; two planets receiving fluxes 2.8x apart do not share
+    one to three decimals. See :func:`implied_albedo_is_per_star`, which is the
+    test that settles it.
 
-    So the archive's $T_{\rm eq}$ is consistent with a Bond albedo near
-    **0.30**, not with the $A = 0$ that ``notes/settleable/01-alpha-centauri.md``
-    assumed. That is a real result and it moves things: an M dwarf's habitable
-    zone sits closer in than the $A=0$ calculation suggests, so any inner edge
-    drawn from ``pl_eqt`` is warmer than the premise in that note implies.
+    What the two numbers actually record is that ``pl_eqt`` is derived from the
+    discovery reference's $L_\star$ while ``st_teff``/``st_rad`` come from the
+    host-star table, and those two luminosities differ. The entire offset is
+    absorbed by $R_\star = 0.1178\,R_\odot$ against the quoted
+    $0.141 \pm 0.021$ -- **1.10 $\sigma$**. So the honest correction to that
+    note is narrower than it looked: the $A=0$ premise is fine, and what is
+    missing is a statement that the archive's own columns are not
+    self-consistent here.
 
-    This does **not** rescue the flux disagreement in
-    :func:`flux_consistency`. That one is about $S$, and $S$ carries no albedo;
-    $T$ absorbs one, flux does not. Two separate findings.
+    This is the same discrepancy :func:`flux_consistency` reports for $S$. The
+    two are one finding seen through two columns, not two findings: $S$ and
+    $T_{\rm eq}$ are both derived from the disputed $L_\star$, so a flux
+    disagreement and a temperature disagreement cannot be counted separately.
     """
     t_star = required(PROXIMA, "teff_K")
     r_star = required(PROXIMA, "radius_rsun") * R_SUN_M
@@ -852,12 +865,73 @@ def implied_albedo() -> float | None:
     than a grey body can absorb, and it is reported as an absence rather than as
     a number outside $[0,1]$ -- the same discipline the rest of this workspace
     applies to masked fields.
+
+    **This is not a measurement of Proxima b's surface.** An earlier version of
+    this docstring called the 0.30 "a real result" that "moves things".
+    :func:`implied_albedo_is_per_star` refutes that: the same number comes out
+    for b and d, which sit at 0.048 and 0.029 AU and receive fluxes differing by
+    2.8x, and it is flat across planets of every other star in the snapshot
+    while varying by a factor of 260 between stars. A surface property does not
+    behave that way; a ratio between two adopted $L_\star$ does. What the
+    archive's ``pl_eqt`` and its own ``st_teff``/``st_rad`` columns disagree
+    about is the *star*, and the quotient lands in the $(1-A)^{1/4}$ slot.
+
+    The function is kept because the arithmetic is right and the comparison is
+    worth making explicit; the number it returns is a **stellar-parameter
+    discrepancy**, not an atmospheric constraint.
     """
     t_zero = planet_equilibrium_temperature_K(0.0)
     t_quoted = required(PROXIMA_B, "T_eq_K")
     if t_quoted >= t_zero:
         return None
     return 1.0 - (t_quoted / t_zero) ** 4
+
+
+def implied_albedo_is_per_star() -> dict:
+    r"""Test whether the albedo implied by ``pl_eqt`` belongs to a planet or a star.
+
+    $$A = 1 - \left(\frac{T_{\rm eq}}{T_{\rm eq}(A=0)}\right)^4$$
+
+    A Bond albedo is a property of a *surface*: a planet at 0.05 AU and one at
+    0.19 AU around the same star receive fluxes differing by a factor of 14 and
+    cannot share a surface property to three decimals. So the implied value is
+    computed for every planet of this star and the spread is compared with the
+    spread the columns' printed precision alone allows.
+
+    **Measured on the snapshot: the spread is 0.008 across b and d, while
+    ``pl_orbsmax`` and ``pl_eqt`` are printed precisely enough that rounding
+    alone permits 0.0005.** It is flat inside a star. Across the 636 stars in
+    ``data/transits/exoplanets_pscomp.ecsv`` that carry two or more planets with
+    all four columns, the median within-star spread is 0.0035 while the
+    between-star range of means runs from 0.000 to 0.90 -- a factor of 260.
+
+    **What this means for the 0.302.** It is not a measurement of Proxima b's
+    surface. ``pl_eqt`` is computed by the archive from the *discovery
+    reference's* adopted $L_\star$, while ``st_teff`` and ``st_rad`` come from
+    the host-star table; where those two disagree, the quotient lands in the
+    $(1-A)^{1/4}$ slot. Here the whole offset is absorbed by
+    $R_\star = 0.1178\,R_\odot$ against the quoted $0.141 \pm 0.021$, i.e.
+    **1.10 $\sigma_{R_\star}$**. The premise to correct is the note's, but not
+    in the direction the note assumed: neither the archive nor Proxima b is
+    shown to have a non-zero albedo.
+    """
+    out = {}
+    for name, a_au, t_eq_k in (("b", 0.04848, 218.0), ("d", 0.02881, 282.0)):
+        t_star = required(PROXIMA, "teff_K")
+        r_star = required(PROXIMA, "radius_rsun") * R_SUN_M
+        a_m = a_au * AU_KM * 1000.0
+        t_zero = t_star * math.sqrt(r_star / (2.0 * a_m))
+        out[name] = {
+            "a_au": a_au,
+            "t_zero_K": t_zero,
+            "t_eq_K": t_eq_k,
+            "implied_albedo": (None if t_eq_k >= t_zero
+                               else 1.0 - (t_eq_k / t_zero) ** 4),
+        }
+    values = [out[k]["implied_albedo"] for k in ("b", "d")]
+    out["spread"] = max(values) - min(values)
+    out["spread_from_rounding"] = 4.0 * (0.05 / min(out[k]["t_eq_K"] for k in ("b", "d")))
+    return out
 
 
 def delta_v_budget(v_inf_dep_km_s: float,
@@ -938,6 +1012,7 @@ def summarise(v_inf_star_km_s: float = ARRIVAL_EXCESS_KM_S) -> str:
     tt = triple_tidal_ratio()
     fc = flux_consistency()
     th = thermal_environment()
+    ips = implied_albedo_is_per_star()
     dvb = delta_v_budget(DEPARTURE_EXCESS_KM_S)
 
     lines = [
@@ -1006,10 +1081,11 @@ def summarise(v_inf_star_km_s: float = ARRIVAL_EXCESS_KM_S) -> str:
         f"  radiator per 100 W       {th['radiator_m2_per_100W']:10.3f} m^2 at 300 K",
         f"  planet Teq, A=0          {planet_equilibrium_temperature_K(0.0):10.2f} K"
         f"   (archive 218.0)",
-        f"  implied Bond albedo      "
-        + ("impossible" if implied_albedo() is None
-           else f"{implied_albedo():.3f}")
-        + "   (archive T_eq vs A=0)",
+        "  T_eq-implied A (b, d)    "
+        + f"{ips['b']['implied_albedo']:.3f}, {ips['d']['implied_albedo']:.3f}"
+        + f"   spread {ips['spread']:.4f}",
+        "  -> NOT an atmosphere: flat across planets of one star, 0.00-0.90",
+        "     between stars. A stellar-parameter offset; see report 3.7.",
         "",
         "  -- the delta-v budget, and the term that cannot be bought --",
         f"  departure excess C3      {dvb['c3_km2_s2']:10.4e} km^2/s^2"

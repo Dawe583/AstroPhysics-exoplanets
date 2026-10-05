@@ -95,7 +95,9 @@ $c = 0.3066$ pc/yr, $g_\oplus = 9.80665$ m s⁻².
 
 **b is the one that matters**, and the margin is not large: $S = 0.641$ sits at
 0.64 of Earth's flux and $g = 1.013\,g_\oplus$. Both are inside the habitable
-margin on a first pass, and both inherit the $A = 0$ premise.
+margin on a first pass. The $A = 0$ premise both inherit is the archive's own
+convention for `pl_eqt`, and §6.2 explains why it cannot be turned into an
+albedo measurement here.
 
 **d is too light and too hot.** $M = 0.26\,M_\oplus$ is below the mass that keeps
 a thick atmosphere over Gyr, and $S = 1.814$ is 1.8 times Earth's flux. It fails
@@ -151,16 +153,33 @@ Both planets: `discoverymethod` = `Radial Velocity`. b in 2016, d in 2025.
    these files, only `pl_orbper`. Any statement about *when* Proxima Cen b
    transits — and therefore whether it is observable from a given site — requires
    numbers this workspace does not hold.
-2. **The albedo of b is unknown and it is not a detail.** $T_\mathrm{eq} = 218$ K
-   assumes $A = 0$. The star is $T_\mathrm{eff} = 2900$ K:
+2. **The albedo of b is not measurable from these files, and the reason is
+   worth stating precisely.** $T_\mathrm{eq} = 218$ K against the bare
+   $A = 0$ value computed from the quoted $T_\mathrm{eff}$, $R_\star$ and $a$:
 
    $$
-   T_\star\sqrt{\frac{R_\star}{2a}} = 2900\sqrt{\frac{0.141}{2\times0.04848}} \approx 3\,390\ \mathrm{K}
+   T_\star\sqrt{\frac{R_\star}{2a}} = 2900\sqrt{\frac{0.141\times0.0046505}{2\times0.04848}} = 238.48\ \mathrm{K}
    $$
 
-   So 218 K at $S = 0.641$ is already far below the bare equilibrium value, and the
-   implied albedo is high. That is a strong constraint on any atmosphere, and it is
-   a `derived` reading of quoted numbers, not a measurement.
+   where $0.0046505\ \mathrm{AU} = 1\,R_\odot$. **An earlier version of this
+   entry divided $R_\star$ in solar radii by $a$ in AU without converting, and
+   reported 3 390 K** — high by 14.7×, which is exactly
+   $1/\sqrt{R_\odot/\mathrm{AU}}$ — then concluded from that figure that 218 K
+   lay "far below" a bare equilibrium value and implied a high albedo.
+
+   The true ratio is 238.48/218.00 = 1.094, and the resulting 0.302 is **not**
+   an atmospheric constraint. Proxima d, at 0.02881 AU and 2.83× b's received
+   flux, yields 0.310; across the 636 stars in
+   `data/transits/exoplanets_pscomp.ecsv` with two or more planets carrying
+   these columns, the implied albedo is flat inside a star (median spread
+   0.0035) and ranges from 0.000 to 0.90 between stars. A surface property
+   does not behave that way. The discrepancy is between `pl_eqt` — derived by
+   the archive from the discovery reference's $L_\star$ — and `st_teff`/`st_rad`
+   from the host-star table, and it is absorbed by
+   $R_\star = 0.1178\,R_\odot$ against the quoted $0.141 \pm 0.021$, or
+   1.10 $\sigma$. `notes/mission/orbiter-paper-report.md` §3.7 works this
+   through; `implied_albedo_is_per_star` in `src/trajectory/arrival.py` is the
+   test.
 3. **Eccentricity is adopted, not measured.** The archive's `ps` table *does* carry
    `pl_orbeccen`, and for Proxima Cen b it reads $e = 0.0$ **with no error bar**.
    An earlier version of this file claimed the column did not exist; that was true
