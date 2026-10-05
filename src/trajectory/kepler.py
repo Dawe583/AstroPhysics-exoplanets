@@ -57,6 +57,21 @@ ELLIPTIC_TOL = 1e-13
 MAX_ITER = 200
 
 #: |e| at or below this is treated as circular.
+#:
+#: **Unreachable from a state vector, by four orders of magnitude.**
+#: :func:`state_to_elements` computes $e$ from $1 + 2\varepsilon h^2/\mu^2$, and
+#: for a genuinely circular orbit that second term is exactly $-1$. What is left
+#: is the difference of two numbers near 1, so the result is the square root of a
+#: rounding error: feeding *exact* circular states back through it returns
+#: $e = 1.5\times10^{-8}$, which is $\sqrt{2^{-52}}$ to the digit. Measured, not
+#: argued -- see ``test_a_circular_state_cannot_resolve_eccentricity_below_1e_8``.
+#:
+#: The constant is still correct for its one caller: an ``e`` arriving from
+#: ``_solve_elliptic`` or from a propagation is an analytic quantity, not a
+#: state-vector difference, so it can be genuinely zero. It would be wrong to
+#: raise it to 1.5e-8, which would misclassify real low-eccentricity orbits as
+#: circular. What must not happen is comparing a state-vector ``e`` against this
+#: threshold and concluding it is circular.
 CIRCULAR_EPS = 1e-12
 
 #: Elliptic orbits above this eccentricity are not reproduced by the

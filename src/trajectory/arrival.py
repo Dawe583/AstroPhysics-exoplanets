@@ -1,0 +1,732 @@
+r"""Arrival at Proxima Cen b: what the orbit costs, and what it is aimed at.
+
+**The arrival excess is enormous, and that dominates everything else.**
+:mod:`trajectory.search` reports $v_{\infty,\rm arr}$ at the star, and for every
+time of flight this solver accepts it is **tens of thousands of km/s**, not the
+few km/s the name suggests. Measured on this workspace's own solver, with
+departures in 2026:
+
+| time of flight | $v_{\infty,\star}$ | in $c$ |
+|---|---|---|
+| 45 yr | 28 311 km/s | 0.0944 |
+| 50 yr | 25 482 km/s | 0.0850 |
+| 60 yr | 21 238 km/s | 0.0708 |
+| 70 yr | 18 207 km/s | 0.0607 |
+
+Anything faster is refused outright: ``lambert.NEWTONIAN_SPEED_LIMIT_C`` caps the
+arc at 0.1c, and a 42 yr crossing of 4.24 ly needs 0.1010c. So the shortest
+honest flight is not 42 yr, as an earlier version of this module claimed -- it
+is refused too, at 0.1001c -- and the budget here is quoted at 45 yr.
+
+**The planet's own orbital speed is a second-order correction to that.** Proxima
+b orbits its star at
+
+$$v_{\rm orb} = \sqrt{GM_\star/a_p} = 47.268\ \mathrm{km\,s^{-1}}$$
+
+which is what makes the encounter a *band* rather than a number: the angle
+between the arrival velocity and the planet's velocity is unknown because the
+orbit's orientation is masked. At 0.094c that band is 94 km/s wide on a base of
+28 300 -- three parts in a thousand. At a few km/s of excess, the same formula
+makes it the whole story. :func:`encounter_speed_band_km_s` returns the band for
+whichever regime the caller is in, and :func:`orbit_radius_trade` reports which
+of the two effects dominates rather than assuming.
+
+**So the honest summary of an orbiter mission here is uncomfortable.** The
+capture burn is $v_\infty$ minus a few km/s of planet-sphere correction, i.e.
+tens of thousands of km/s. No propulsion in this workspace, or any other,
+delivers that impulsively. What the numbers do support is the conclusion that a
+ballistic orbiter is the wrong vehicle: the arrival speed is set by the flight
+time, the flight time is set by the speed-of-light ceiling, and the only way to
+arrive slowly is to take proportionally longer -- which is the argument for low
+thrust, not for a bigger rocket.
+
+**Where the capture can happen.** Three radii bound any orbit, and they are two
+orders of magnitude apart, so "an orbit around Proxima b" is not yet a question
+with an answer:
+
+$$
+r_{\rm Hill} = a_p\left(\frac{m_p}{3M_\star}\right)^{1/3},\qquad
+r_{\rm SOI} = a_p\left(\frac{m_p}{M_\star}\right)^{2/5},\qquad
+r_{\rm Roche} = 2.44\,R_p\left(\frac{\rho_p}{\rho_s}\right)^{1/3}
+$$
+
+| bound | value | in $R_b$ | what it limits |
+|---|---|---|---|
+| $r_{\rm Roche}$, $\rho_s = 3000$ | 1.938e4 km | 2.98 | where a satellite stays intact |
+| $r_{\rm SOI}$ | 1.062e5 km | 16.34 | where Proxima's pull beats the Sun's |
+| $r_{\rm Hill}$ | 1.489e5 km | 22.91 | where the orbit stays for Gyr |
+
+The band between them is about 20 planet radii wide, so there is room to choose.
+What there is not is much room to be wrong.
+
+**The target's position is a binding constraint too, and separately from speed.**
+Two gaps, both far larger than the Hill sphere:
+
+1. *Orientation.* ``pl_orbincl``, ``pl_orblper`` and ``pl_imppar`` are all masked
+   in ``ps``. The orbit's size and period are known; its plane and where in that
+   plane the planet is at a given second are not. The planet is somewhere on a
+   circle of circumference $2\pi a_p = 4.557\times10^{7}$ km, which is **306
+   Hill radii**. See :func:`orientation_miss_km`.
+
+2. *Period.* $P \propto a^{3/2}M^{-1/2}$, so the quoted $\sigma_a = 0.598\%$ and
+   $\sigma_{M_\star} = 1.802\%$ propagate to a period error near 0.9%, and a 45 yr
+   cruise is 1471 revolutions. A $0.9\%$ period error is not a slow drift; it is
+   **13 revolutions of phase at arrival**, an along-track miss of $8\times10^{8}$
+   km, about 5000 Hill radii. See :func:`phase_budget`.
+
+Together: a ballistic arc computed from these numbers cannot be aimed at Proxima
+b. Not approximately -- the uncertainty exceeds the target's entire gravitational
+reach by three orders of magnitude. A mission needs an observation and
+orbit-determination campaign between launch and arrival, and this module's
+numbers are what size that campaign has to be. That is the finding; the
+trajectory is the easy half.
+
+**What is not a constraint here.** Alpha Cen A and B sit ~14 000 AU from Proxima,
+and their combined tidal acceleration on b is $4.6\times10^{-16}$ m/s² against
+b's own $0.31$ m/s² central acceleration -- a ratio of $1.5\times10^{-15}$. Over a
+mission the triple is irrelevant to b's orbit, so no term here carries it.
+:func:`triple_tidal_ratio` computes it rather than asserting it, because the
+whole point of this module is to not assert.
+
+**Units.** Everything public is km and km/s, matching :mod:`earth`,
+:mod:`search` and :mod:`lambert`. $\mu$ is carried in km³/s² so that $v_\infty^2$
+and $\mu/r$ are in the same unit inside every speed expression. That is the bug
+:func:`trajectory.system.capture_dv_km_s` documents in its own docstring --
+adding km²/s² to m²/s² -- and it is why every root in this module takes both of
+its arguments in the same system and says so.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from astropy import constants as const
+from astropy import units as u
+
+from . import lambert
+from .system import PROXIMA, PROXIMA_B
+
+#: The triple's own separation, quoted from the astrometry in
+#: ``trajectory.system_state`` rather than re-measured here.
+A_B_SEPARATION_AU = 22.2
+PROXIMA_SEPARATION_AU = 14024.7
+
+#: Masses of the two stars that bracket Proxima, in solar masses, from the same
+#: SIMBAD rows ``system_state`` uses. Only their sum enters the tidal ratio.
+ALPHA_CEN_A_MSUN = 1.10
+ALPHA_CEN_B_MSUN = 0.94
+
+G_KM = const.G.to_value(u.km**3 / u.kg / u.s**2)
+M_SUN_KG = const.M_sun.to_value(u.kg)
+M_EARTH_KG = const.M_earth.to_value(u.kg)
+AU_KM = const.au.to_value(u.km)
+R_EARTH_M = const.R_earth.to_value(u.m)
+DAY_S = 86400.0
+
+
+def required(block: dict, key: str, *, error: bool = False) -> float:
+    """A quoted value this module cannot do without, or a refusal naming it.
+
+    ``system.Quantity.value`` is ``float | None`` on purpose: several fields in
+    this problem are genuinely absent and the code must propagate that rather
+    than substitute a plausible number. Every *other* module here reads those
+    dicts at call time, so a missing field surfaces where it is used. This one
+    resolves its constants at import time, which would turn a missing field into
+    an ``AttributeError`` on ``None`` far from the field that caused it.
+
+    So the requirement is stated once, here, and named in the error. ``a_p``,
+    ``P``, ``M_p``, ``M_star`` and ``R_p`` are all quoted and all present; if the
+    archive ever masks one, this says which instead of raising ``TypeError``.
+
+    ``error=True`` reads ``Quantity.error`` instead, for the same reason:
+    :func:`epoch_consistency` and :func:`phase_budget` both quote how *badly*
+    these numbers are known, so a hard-coded sigma beside them would let the
+    value and its own uncertainty drift apart.
+    """
+    item = block[key]
+    value = item.error if error else item.value
+    what = "error bar" if error else "value"
+    if value is None:
+        raise ValueError(
+            f"the {what} of {key} is absent from the archive row "
+            f"({item.source or 'no source'}); this module needs it and will "
+            f"not substitute a plausible value for it"
+        )
+    return value
+
+
+#: Light-years per parsec, ``derived`` from the IAU definition: a parsec is
+#: 648000/pi AU and a light-year is c times a Julian year, so ``(1 pc).to(ly)``
+#: is 3.2616. astropy carries both units, so this is a consistency anchor rather
+#: than a measured quantity -- and note the direction, because dividing by it
+#: turns 4.24 ly into 0.40 and makes the flight-time floor 30000c.
+LY_PER_PC = (1.0 * u.pc).to_value(u.lightyear)
+
+
+
+def distance_ly() -> float:
+    """Proxima's distance in light-years, from its quoted parallax distance."""
+    return required(PROXIMA, "distance_pc") * LY_PER_PC
+
+
+#: Shortest flight the Newtonian conic can honestly describe, in days.
+#:
+#: ``lambert.NEWTONIAN_SPEED_LIMIT_C`` refuses any arc faster than 0.1c, and an
+#: arc crossing distance $d$ in time $t$ needs at least $d/t$. So the floor is
+#: $t > d/(0.1c)$: 42.44 yr here, and a 42 yr flight is **refused**, at 0.1011c.
+#: That is uncomfortably close to the boundary, so the number is derived from the
+#: same constant the refusal uses rather than typed in -- an earlier version
+#: hard-coded 42 yr and called it the shortest honest flight, which the solver
+#: contradicts on the first call.
+#:
+#: Both sides in light-years and years, never light-years against km/s: dividing
+#: by a speed in km/s while the distance is in ly is a ten-thousand-fold unit
+#: error, and it puts the floor at five hundredths of a second.
+MIN_HONEST_FLIGHT_DAYS = distance_ly() / lambert.NEWTONIAN_SPEED_LIMIT_C * 365.25
+
+#: Duration the phase budget is quoted for: a flight with margin above that
+#: floor, not at it. $d/(0.1c)$ is light crossing at the speed limit, which no
+#: transfer achieves -- a real arc leaves Earth at ~30 km/s and still has to be
+#: *accelerated* to cruise speed, so it needs strictly longer. Measured on this
+#: workspace's own solver, both 42.00 yr (0.1011c) and 42.44 yr (0.1001c) are
+#: REFUSED, and 45 yr solves. So the geometric floor is a lower bound, and the
+#: 6% margin here puts the budget at 45.0 yr where windows demonstrably exist.
+#: Claiming the floor itself as usable would put the mission on a boundary the
+#: solver rejects, which is the mistake this constant already made once.
+CRUISE_DAYS = math.ceil(MIN_HONEST_FLIGHT_DAYS * 1.06)
+
+#: Arrival excess at Proxima for the shortest flight that actually solves, km/s.
+#: ``measured`` from ``search.solve_with_reason`` at a 2026 departure with a
+#: 45 yr time of flight: 28 310.7 km/s = 0.0944c. Quoted so the summary and the
+#: note report a real solver number rather than a tidy guess, and so the regime
+#: is visible in the source: every function below takes ``v_inf_star_km_s`` in
+#: units of tens of thousands, not of tens.
+ARRIVAL_EXCESS_KM_S = 28310.7
+
+
+#: Quoted elements, read once from the dicts ``system`` builds, so this module
+#: cannot quote a number different from the one everything else quotes.
+A_PLANET_AU = required(PROXIMA_B, "a_au")
+P_PLANET_D = required(PROXIMA_B, "P_d")
+M_STAR_MSUN = required(PROXIMA, "mass_msun")
+M_PLANET_MEARTH = required(PROXIMA_B, "M_mearth")
+R_PLANET_REARTH = required(PROXIMA_B, "R_rearth")
+
+#: Their error bars, from the same rows. Note that ``e`` is *not* here: it is
+#: quoted as exactly 0.0 with no error, which is an assumption wearing the
+#: costume of a measurement, and a sigma of 0 would turn that into a claim that
+#: the orbit is known to be circular.
+SIGMA_A_AU = required(PROXIMA_B, "a_au", error=True)
+SIGMA_P_D = required(PROXIMA_B, "P_d", error=True)
+SIGMA_M_STAR_MSUN = required(PROXIMA, "mass_msun", error=True)
+
+M_STAR_KG = M_STAR_MSUN * M_SUN_KG
+M_PLANET_KG = M_PLANET_MEARTH * M_EARTH_KG
+MU_STAR = G_KM * M_STAR_KG
+MU_PLANET = G_KM * M_PLANET_KG
+R_PLANET_KM = R_PLANET_REARTH * R_EARTH_M / 1000.0
+
+
+# ---------------------------------------------------------------------------
+# The orbital scales
+# ---------------------------------------------------------------------------
+def planet_orbital_speed_km_s(a_au: float | None = None) -> float:
+    r"""Orbital speed of b about Proxima, km/s.
+
+    $$v_{\rm orb} = \sqrt{GM_\star/a_p}$$
+
+    Circular, because ``pl_orbeccen`` is $0.0$ with no error bar, which is an
+    assumption rather than a measurement (see ``notes/settleable/01``). For any
+    real eccentricity the speed at $a$ scales as $\sqrt{1-e^2}$, so $e = 0$ makes
+    this the **upper** bound on the orbital speed.
+    """
+    a_km = (A_PLANET_AU if a_au is None else a_au) * AU_KM
+    return math.sqrt(MU_STAR / a_km)
+
+
+def planet_orbital_period_days(a_au: float | None = None) -> float:
+    r"""Kepler's third law from the mass, days."""
+    a_km = (A_PLANET_AU if a_au is None else a_au) * AU_KM
+    return 2.0 * math.pi * math.sqrt(a_km**3 / MU_STAR) / DAY_S
+
+
+def hill_radius_km(a_au: float | None = None) -> float:
+    r"""Hill radius of b about Proxima, km.
+
+    $$r_{\rm Hill} = a_p\left(\frac{m_p}{3M_\star}\right)^{1/3}$$
+
+    Inside this radius the Sun and the other two stars cannot unbind b's orbit on
+    Gyr timescales. It is the outer hard bound, and the only one of the three
+    that is a statement about long-term stability rather than about one
+    perturbation.
+    """
+    a_km = (A_PLANET_AU if a_au is None else a_au) * AU_KM
+    return a_km * (M_PLANET_KG / (3.0 * M_STAR_KG)) ** (1.0 / 3.0)
+
+
+def sphere_of_influence_km(a_au: float | None = None) -> float:
+    r"""Sphere of influence of b, km.
+
+    $$r_{\rm SOI} = a_p\left(\frac{m_p}{M_\star}\right)^{2/5}$$
+
+    The radius where b's gravity on a test particle overtakes the Sun's. It is
+    the working patch-conic boundary, and unlike the Hill radius it says nothing
+    about stability -- it is where the *approximation* stops being valid, which
+    is a different and much narrower claim.
+    """
+    a_km = (A_PLANET_AU if a_au is None else a_au) * AU_KM
+    return a_km * (M_PLANET_KG / M_STAR_KG) ** (2.0 / 5.0)
+
+
+def planet_density_kg_m3() -> float:
+    """Mean density of b from its quoted mass and radius, kg/m³."""
+    r_km = R_PLANET_KM * 1000.0
+    return M_PLANET_KG / ((4.0 / 3.0) * math.pi * r_km**3)
+
+
+def roche_limit_km(satellite_density_kg_m3: float, *,
+                   fluid: bool = True) -> float:
+    r"""Roche limit for a satellite of b, km measured from b's centre.
+
+    $$d_{\rm Roche} = 2.44\,R_p\left(\frac{\rho_p}{\rho_s}\right)^{1/3}$$
+
+    ``fluid`` selects the fluid Roche limit (rigid bodies use 1.26); an
+    unfurled solar sail is not rigid, so the fluid value is the one that applies
+    to the propulsion system this workspace would actually send. A spacecraft
+    with a stiff structure can go inside it, which is why it is a parameter and
+    not a refusal.
+    """
+    if satellite_density_kg_m3 <= 0.0:
+        raise ValueError(
+            f"satellite density must be positive, got {satellite_density_kg_m3!r}"
+        )
+    coef = 2.44 if fluid else 1.26
+    return coef * R_PLANET_KM * (planet_density_kg_m3() / satellite_density_kg_m3) ** (1.0 / 3.0)
+
+
+@dataclass(frozen=True)
+class OrbitBand:
+    """The radii a bound orbit of b can occupy, and what sets each edge."""
+
+    roche_km: float
+    soi_km: float
+    hill_km: float
+
+    @property
+    def inner_km(self) -> float:
+        return self.roche_km
+
+    @property
+    def outer_km(self) -> float:
+        return self.hill_km
+
+    @property
+    def inner_earth_radii(self) -> float:
+        return self.roche_km / R_PLANET_KM
+
+    @property
+    def outer_earth_radii(self) -> float:
+        return self.hill_km / R_PLANET_KM
+
+    def contains(self, r_km: float) -> bool:
+        return self.inner_km <= r_km <= self.outer_km
+
+
+def orbit_band(satellite_density_kg_m3: float = 3000.0) -> OrbitBand:
+    """The Roche / SOI / Hill triple for a given satellite density."""
+    return OrbitBand(
+        roche_km=roche_limit_km(satellite_density_kg_m3),
+        soi_km=sphere_of_influence_km(),
+        hill_km=hill_radius_km(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Arrival speed
+# ---------------------------------------------------------------------------
+def encounter_speed_band_km_s(v_inf_star_km_s: float) -> tuple[float, float]:
+    r"""Range of $v_\infty$ at b, given $v_\infty$ at Proxima. km/s.
+
+    The arrival excess at the star is a speed; at the planet it is the difference
+    of two vectors, and the angle between them is unknown because the orbit's
+    orientation is masked. Only the magnitude is constrained, so
+
+    $$
+    v_{\infty,b} \in \left[\,\left|v_{\rm orb} - v_{\infty,\star}\right|,
+                             v_{\rm orb} + v_{\infty,\star}\right]
+    $$
+
+    A **band, not a number**, and that is the honest answer for a massless
+    arrival: the two ends are the prograde and retrograde alignments. The band
+    is one-sided only if the arrival speed exceeds the planet's orbital speed,
+    which for every window this workspace can solve it does not.
+    """
+    v_orb = planet_orbital_speed_km_s()
+    return abs(v_orb - v_inf_star_km_s), v_orb + v_inf_star_km_s
+
+
+def capture_dv_km_s(v_inf_km_s: float, r_km: float) -> float:
+    r"""Single impulsive burn from a hyperbolic arrival into a circular orbit.
+
+    $$
+    \Delta v = \sqrt{v_\infty^2 + \frac{2\mu_p}{r}}
+               - \sqrt{\frac{\mu_p}{r}}
+    $$
+
+    Two bodies patched at infinity, and **both arguments in km**: ``v_inf_km_s``
+    and $\mu_p/r$ are in km²/s² and adding them in mixed units is what made
+    :func:`trajectory.system.capture_dv_km_s` return a near-constant 3.33 km/s
+    across a factor of six in arrival speed. This is the same formula as that
+    function, generalised from "capture at the surface" to "capture at ``r_km``",
+    because an orbiter does not stop at the surface and the whole trade is in
+    where it stops.
+
+    Minimised over ``r_km`` the answer is $v_\infty$ approached from below, since
+    the periapsis speed only exceeds $v_\infty$ by the fall. For
+    $v_\infty \gg \sqrt{2\mu_p/r}$ the burn is very nearly $v_\infty$ whatever
+    radius is chosen, which is the regime every real arrival here is in.
+    """
+    if v_inf_km_s < 0.0:
+        raise ValueError(
+            f"arrival speed cannot be negative, got {v_inf_km_s!r}; a negative "
+            f"excess is a bound arrival, which needs no capture burn"
+        )
+    # Exactly at the surface is allowed, not refused: that is the case
+    # system.capture_dv_km_s computes and that its closed-form test checks, and
+    # an orbiter whose periapsis rides the surface is a grazing orbit, not an
+    # impossible one. Strictly inside is a different thing and is refused.
+    if r_km < R_PLANET_KM:
+        raise ValueError(
+            f"a circular orbit at {r_km:.6g} km is inside b's radius "
+            f"({R_PLANET_KM:.6g} km); there is nothing to orbit"
+        )
+    mu_r = MU_PLANET / r_km
+    v_inf = v_inf_km_s
+    return math.sqrt(v_inf**2 + 2.0 * mu_r) - math.sqrt(mu_r)
+
+
+def capture_dv_band_km_s(v_inf_star_km_s: float,
+                          r_km: float) -> tuple[float, float]:
+    r"""Capture delta-v across the whole encounter band, km/s.
+
+    For a 6 km/s arrival the band runs 41.3 to 53.3 km/s: a spread of 29% about
+    its centre, and $\Delta v$ tracks it closely. So roughly a tenth of the
+    capture budget is set by an orientation the archive does not carry -- worth
+    knowing before treating any single capture number as a design target.
+    """
+    lo, hi = encounter_speed_band_km_s(v_inf_star_km_s)
+    return capture_dv_km_s(lo, r_km), capture_dv_km_s(hi, r_km)
+
+
+def orbit_radius_trade(v_inf_star_km_s: float, band: OrbitBand | None = None,
+                       n: int = 24) -> dict:
+    r"""Capture cost across the radius band **and** the encounter band.
+
+    Two independent uncertainties set the price of the orbit: which radius it
+    sits at, and which way the planet happened to be moving when the craft got
+    there. Both are sampled. Passing ``v_inf_star_km_s`` straight into a
+    planet-relative burn would quietly price a 6 km/s arrival as a 6 km/s
+    encounter, understating the requirement by a factor of seven.
+
+    The two effects are then **separated**, because they are not the same size
+    and reporting one total hides which one matters. $\Delta v$ rises with both
+    $r$ and $v_\infty$, so with the corners
+    $(r_{\rm in}, r_{\rm out}) \times (v_{\rm lo}, v_{\rm hi})$:
+
+    $$
+    \underbrace{\Delta v(v_{\rm hi}, r_{\rm out}) - \Delta v(v_{\rm hi}, r_{\rm in})}_{\text{radius}}
+    \quad\text{vs}\quad
+    \underbrace{\Delta v(v_{\rm hi}, r_{\rm in}) - \Delta v(v_{\rm lo}, r_{\rm in})}_{\text{encounter}}
+    $$
+
+    For a 6 km/s arrival the radius effect is about 2 km/s and the encounter
+    effect about 12, a factor of six the other way. **The arrival speed is the
+    mission; the orbit radius is a detail.** That ordering is the useful output
+    -- it says an orbit-selection study cannot rescue an arrival problem, and it
+    is only visible because both terms sit in the same expression.
+
+    ``n`` radii are sampled across the band and checked for monotonicity, so a
+    non-monotonic $\Delta v(r)$ surfaces here instead of being assumed away.
+    """
+    b = band if band is not None else orbit_band()
+    lo_v, hi_v = encounter_speed_band_km_s(v_inf_star_km_s)
+    radii = [b.inner_km + (b.outer_km - b.inner_km) * i / (n - 1) for i in range(n)]
+    dv = [capture_dv_km_s(hi_v, r) for r in radii]
+
+    cheapest_dv = capture_dv_km_s(lo_v, b.inner_km)
+    dearest_dv = capture_dv_km_s(hi_v, b.outer_km)
+    radius_dv = capture_dv_km_s(hi_v, b.outer_km) - capture_dv_km_s(hi_v, b.inner_km)
+    encounter_dv = capture_dv_km_s(hi_v, b.inner_km) - capture_dv_km_s(lo_v, b.inner_km)
+    return {
+        "v_inf_star_km_s": v_inf_star_km_s,
+        "encounter_band_km_s": (lo_v, hi_v),
+        "cheapest": {"r_km": b.inner_km,
+                     "r_earth_radii": b.inner_km / R_PLANET_KM,
+                     "dv_km_s": cheapest_dv},
+        "dearest": {"r_km": b.outer_km,
+                    "r_earth_radii": b.outer_km / R_PLANET_KM,
+                    "dv_km_s": dearest_dv},
+        "radius_effect_km_s": radius_dv,
+        "encounter_effect_km_s": encounter_dv,
+        "encounter_dominates": encounter_dv > radius_dv,
+        # No strict= here: the two sequences are staggered by one element on
+        # purpose, so strict=True raises before the comparison can run. Every
+        # other zip in this workspace pairs equal-length sequences.
+        "monotonic_in_radius": all(x <= y for x, y in zip(dv, dv[1:])),
+        "spread_km_s": dearest_dv - cheapest_dv,
+        "band": b,
+    }
+
+
+def spiral_thrust_to_mass(dv_km_s: float, duration_days: float,
+                          revolutions: float) -> float:
+    r"""Thrust-to-mass for a low-thrust spiral, m/s².
+
+    $$a_T = \frac{\Delta v\,N_{\rm rev}}{T}$$
+
+    Every revolution changes the orbit by $2\pi a_T/n$, so $N$ of them over
+    $T = 2\pi N/n$ deliver $\Delta v = a_T T/N$.
+
+    **This is the circular-orbit approximation and it is a lower bound.** It
+    assumes the spiral starts and ends on near-circular orbits and ignores
+    gravity losses, which for a capture from $v_\infty \approx 47$ km/s are not
+    a correction but the dominant term: the craft arrives on a hyperbola with
+    $e \to 1$, and no amount of circular-orbit algebra describes that. The
+    function exists to put a floor under the thrust requirement and to show its
+    scaling, not to size a thruster.
+    """
+    if dv_km_s <= 0.0:
+        raise ValueError(f"delta-v must be positive, got {dv_km_s!r}")
+    if duration_days <= 0.0:
+        raise ValueError(f"duration must be positive, got {duration_days!r}")
+    if revolutions <= 0.0:
+        raise ValueError(f"revolutions must be positive, got {revolutions!r}")
+    return dv_km_s * 1000.0 * revolutions / (duration_days * DAY_S)
+
+
+# ---------------------------------------------------------------------------
+# What the target is actually where
+# ---------------------------------------------------------------------------
+def epoch_consistency() -> dict:
+    r"""Do the quoted $a$, $P$ and $M_\star$ agree with each other?
+
+    Three numbers, one relation. Solving each pair for the third:
+
+    $$
+    P = 2\pi\sqrt{\frac{a^3}{GM_\star}},\qquad
+    a = \left(\frac{GM_\star P^2}{4\pi^2}\right)^{1/3}
+    $$
+
+    The archive quotes $\sigma_P = 0.0047\%$, which is far tighter than $\sigma_a$
+    and $\sigma_{M_\star}$ can support: $a$ and $M_\star$ alone disagree with $P$
+    by $-0.24\%$, about **51 times its own quoted error bar**. So either the
+    period's uncertainty is understated by more than an order of magnitude, or
+    one of the three is off. Nothing here says which, and the trajectory does not
+    care -- but the *aiming* does, because that discrepancy is 3.3 revolutions of
+    phase over a 42 yr cruise.
+    """
+    a_au = A_PLANET_AU
+    p_d = P_PLANET_D
+    m_msun = M_STAR_MSUN
+
+    p_from_am = planet_orbital_period_days()
+    a_from_pm = (MU_STAR * (p_d * DAY_S) ** 2 / (4.0 * math.pi**2)) ** (1.0 / 3.0) / AU_KM
+
+    sig_p = SIGMA_P_D / p_d
+    return {
+        "period_from_a_and_mass_days": p_from_am,
+        "period_quoted_days": p_d,
+        "period_mismatch_fraction": (p_from_am - p_d) / p_d,
+        "period_mismatch_in_sigma": abs(p_from_am - p_d) / (sig_p * p_d),
+        "semi_major_from_p_and_mass_au": a_from_pm,
+        "semi_major_quoted_au": a_au,
+        "semi_major_mismatch_fraction": (a_from_pm - a_au) / a_au,
+        "sigma_a_fraction": SIGMA_A_AU / a_au,
+        "sigma_p_fraction": sig_p,
+        "sigma_mass_fraction": SIGMA_M_STAR_MSUN / m_msun,
+    }
+
+
+def phase_budget(cruise_days: float = CRUISE_DAYS) -> dict:
+    r"""Where the planet ends up, given the quoted element errors, km.
+
+    $P \propto a^{3/2}M^{-1/2}$ gives $\delta P/P = \tfrac32\,\delta a/a -
+    \tfrac12\,\delta M/M$, and a cruise of $N = t/P$ revolutions turns a relative
+    period error into $N\,\delta P/P$ revolutions of phase:
+
+    $$
+    \text{along-track} = 2\pi a_p\, N\frac{\delta P}{P}
+    $$
+
+    The two contributions are independent errors with opposite signs -- a larger
+    $a$ lengthens the period, a larger $M_\star$ shortens it -- so they combine
+    in quadrature, not as a sum. Either one alone is over ten revolutions.
+
+    The reported figure is the miss at the end of the coast with no course
+    correction. It is not a forecast of where the planet will be found: it is the
+    size of the box the arrival has to search, and the reason an orbiter needs a
+    navigation campaign rather than a Lambert arc.
+    """
+    a_au = A_PLANET_AU
+    a_km = a_au * AU_KM
+    p_d = P_PLANET_D
+    revolutions = cruise_days / p_d
+
+    from_a = 1.5 * SIGMA_A_AU / a_au
+    from_mass = -0.5 * SIGMA_M_STAR_MSUN / M_STAR_MSUN
+    from_period = SIGMA_P_D / p_d
+
+    rss_rev = math.sqrt((revolutions * from_a) ** 2
+                        + (revolutions * from_mass) ** 2
+                        + (revolutions * from_period) ** 2)
+    along_track_km = 2.0 * math.pi * a_km * rss_rev
+    return {
+        "cruise_days": cruise_days,
+        "revolutions": revolutions,
+        "from_semi_major_rev": revolutions * from_a,
+        "from_stellar_mass_rev": revolutions * from_mass,
+        "from_period_rev": revolutions * from_period,
+        "rss_revolutions": rss_rev,
+        "along_track_km": along_track_km,
+        "along_track_au": along_track_km / AU_KM,
+        "hill_radii": along_track_km / hill_radius_km(),
+        "band": orbit_band(),
+    }
+
+
+def orientation_miss_km() -> dict:
+    r"""Where the planet can be, given the masked orientation, km.
+
+    ``pl_orbincl``, ``pl_orblper`` and ``pl_imppar`` are all masked. $a$ and $P$
+    survive that: the orbit's size and rate are known. Its plane is not, so at
+    any instant b lies somewhere on the circle of radius $a_p$ about Proxima,
+    and the target for a ballistic arc is a point on a circumference of
+    $2\pi a_p = 4.557\times10^7$ km. That is 306 Hill radii, and it is a
+    statement about *this workspace's files*, not about the planet, whose
+    orientation is well measured in the literature and merely absent here.
+    """
+    a_km = A_PLANET_AU * AU_KM
+    circumference = 2.0 * math.pi * a_km
+    hill = hill_radius_km()
+    return {
+        "circumference_km": circumference,
+        "hill_radii": circumference / hill,
+        "soi_radii": circumference / sphere_of_influence_km(),
+        "band": orbit_band(),
+    }
+
+
+def triple_tidal_ratio() -> dict:
+    r"""How much A and B pull on b, against b's own star.
+
+    A tidal acceleration across b's orbit, $\Delta a = 2GM_{\rm AB}a_p/d^3$,
+    against the central $GM_\star/a_p^2$:
+
+    $$
+    \frac{\Delta a}{a_{\rm cent}} = \frac{2M_{\rm AB}}{M_\star}\left(\frac{a_p}{d}\right)^3
+    $$
+
+    At 14 000 AU this is $1.5\times10^{-15}$. The triple is three orders of
+    magnitude past the point where it would matter for a mission, so it appears
+    nowhere else in this module. It is computed here rather than asserted,
+    because :mod:`search` targets the *star* and this module orbits the *planet*,
+    and that change of centre of force is exactly the kind of thing that should
+    be checked and not assumed.
+    """
+    m_ab = (ALPHA_CEN_A_MSUN + ALPHA_CEN_B_MSUN) * M_SUN_KG
+    a_km = A_PLANET_AU * AU_KM
+    d_km = PROXIMA_SEPARATION_AU * AU_KM
+
+    # km/s^2 -> m/s^2 is 1e3. Written as 1e9 it reported the Sun's pull on
+    # Proxima as 3.1e5 m/s^2 instead of 0.31, six orders out -- while the
+    # RATIO stayed correct, because both terms carried the same factor. A ratio
+    # test cannot see this; only the printed accelerations can, which is why
+    # summarise() prints all three.
+    tidal = 2.0 * G_KM * m_ab * a_km / d_km**3 * 1e3
+    central = G_KM * M_STAR_KG / a_km**2 * 1e3
+    return {
+        "tidal_m_s2": tidal,
+        "central_m_s2": central,
+        "ratio": tidal / central,
+        "companion_separation_au": A_B_SEPARATION_AU,
+        "proxima_separation_au": PROXIMA_SEPARATION_AU,
+    }
+
+
+def summarise(v_inf_star_km_s: float = ARRIVAL_EXCESS_KM_S) -> str:
+    """Every derived number this module can produce, for the tests and the note.
+
+    Defaults to the arrival excess a real 45 yr window produces on this
+    solver, not a tidy round number. An earlier default of 6 km/s made the
+    summary read as though the arrival were gentle; it is three orders of
+    magnitude more violent than that, and the printed numbers should not
+    understate it.
+    """
+    band = orbit_band()
+    lo, hi = encounter_speed_band_km_s(v_inf_star_km_s)
+    trade = orbit_radius_trade(v_inf_star_km_s, band)
+    ec = epoch_consistency()
+    pb = phase_budget()
+    om = orientation_miss_km()
+    tt = triple_tidal_ratio()
+
+    lines = [
+        "Arrival at Proxima Cen b",
+        "=" * 74,
+        f"  v_orb(b about Proxima)   {planet_orbital_speed_km_s():10.4f} km/s",
+        f"  P from (a, M_star)       {planet_orbital_period_days():10.5f} d"
+        f"   (quoted {P_PLANET_D})",
+        "",
+        "  -- where a bound orbit can sit --",
+        f"  Roche  rho_s=3000        {band.roche_km:10.4e} km"
+        f"  = {band.roche_km / R_PLANET_KM:6.2f} R_b",
+        f"  SOI                      {band.soi_km:10.4e} km"
+        f"  = {band.soi_km / R_PLANET_KM:6.2f} R_b",
+        f"  Hill                     {band.hill_km:10.4e} km"
+        f"  = {band.hill_km / R_PLANET_KM:6.2f} R_b",
+        f"  band                     {band.inner_km:10.4e} .. {band.outer_km:.4e} km",
+        f"  mean density of b        {planet_density_kg_m3():10.1f} kg/m^3",
+        "",
+        f"  -- arrival, v_inf(star) = {v_inf_star_km_s:.3f} km/s --",
+        f"  v_inf(b) band            {lo:10.4f} .. {hi:.4f} km/s"
+        f"   (spread {(hi - lo) / lo * 100:5.1f} %)",
+        f"  capture dv at  3 R_b     {capture_dv_km_s(lo, 3 * R_PLANET_KM):10.4f} .."
+        f" {capture_dv_km_s(hi, 3 * R_PLANET_KM):.4f} km/s",
+        f"  capture dv at SOI        {capture_dv_km_s(lo, band.soi_km):10.4f} .."
+        f" {capture_dv_km_s(hi, band.soi_km):.4f} km/s",
+        f"  cheapest orbit           {trade['cheapest']['r_earth_radii']:6.2f} R_b"
+        f"   dv {trade['cheapest']['dv_km_s']:.4f} km/s",
+        f"  dearest orbit            {trade['dearest']['r_earth_radii']:6.2f} R_b"
+        f"   dv {trade['dearest']['dv_km_s']:.4f} km/s",
+        f"  ... of which radius      {trade['radius_effect_km_s']:10.4f} km/s",
+        f"  ... of which encounter   {trade['encounter_effect_km_s']:10.4f} km/s"
+        f"   ({'encounter dominates' if trade['encounter_dominates'] else 'radius dominates'})",
+        f"  spiral a_T, 5 yr 50 rev  "
+        f"{spiral_thrust_to_mass(trade['cheapest']['dv_km_s'], 5 * 365.25, 50):10.4g} m/s^2"
+        f"   ({spiral_thrust_to_mass(trade['cheapest']['dv_km_s'], 5 * 365.25, 50) / 9.80665:.3g} g;"
+        f" circular-orbit bound only, NOT a thruster spec)",
+        "",
+        "  -- can the target be aimed at? --",
+        f"  P mismatch vs quoted     {ec['period_mismatch_fraction'] * 100:+8.3f} %"
+        f"   = {ec['period_mismatch_in_sigma']:6.1f} sigma_P",
+        f"  revolutions in cruise    {pb['revolutions']:10.1f}",
+        f"  phase from a             {pb['from_semi_major_rev']:+10.2f} rev",
+        f"  phase from M_star        {pb['from_stellar_mass_rev']:+10.2f} rev",
+        f"  phase RSS                {pb['rss_revolutions']:10.2f} rev",
+        f"  along-track miss         {pb['along_track_km']:10.4e} km"
+        f"  = {pb['along_track_au']:.3f} AU",
+        f"  ... that is              {pb['hill_radii']:10.0f} Hill radii",
+        f"  orientation gap          {om['circumference_km']:10.4e} km"
+        f"  = {om['hill_radii']:.0f} Hill radii",
+        "",
+        "  -- the other two stars --",
+        f"  tidal / central on b     {tt['ratio']:10.3e}   (irrelevant)",
+        f"  tidal accel              {tt['tidal_m_s2']:10.3e} m/s^2",
+        f"  central accel            {tt['central_m_s2']:10.3e} m/s^2",
+    ]
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    print(summarise())

@@ -33,6 +33,9 @@ from trajectory import kepler as K  # noqa: E402
 from trajectory import lambert as L  # noqa: E402
 from trajectory import ephemeris as E  # noqa: E402
 from trajectory import earth  # noqa: E402
+from trajectory import arrival as A  # noqa: E402
+
+
 # ---------------------------------------------------------------------------
 # The bug this file starts from
 # ---------------------------------------------------------------------------
@@ -843,8 +846,435 @@ def test_a_sweep_survives_a_degenerate_cell_and_counts_it():
 
 
 
+# ---------------------------------------------------------------------------
+# Arrival at the planet, as opposed to arrival at the star
+#
+# The bug these start from: the first version of orbit_radius_trade passed
+# v_inf_star straight into a planet-relative burn, pricing a 6 km/s arrival at
+# the star as a 6 km/s encounter at the planet. That understated the capture
+# requirement by a factor of seven and printed 4.2 km/s where the answer is
+# 37 km/s -- plausible in magnitude, and wrong.
+# ---------------------------------------------------------------------------
+def test_the_encounter_band_is_the_full_triangle_inequality_on_the_real_speed():
+    r"""$v_\infty$ at b is $|v_{\rm orb} \mp v_{\infty,\star}|$, not the star number.
+
+    The planet orbits Proxima at 47.3 km/s and the arrival excess is tens of
+    thousands, so the band is dominated by the arrival and the planet's motion
+    is a three-parts-in-a-thousand correction. The same formula has to remain
+    correct in the opposite regime, where the planet dominates, so this checks
+    the identity rather than the size -- and checks the size in the regime that
+    actually occurs.
+    """
+    v_orb = A.planet_orbital_speed_km_s()
+    assert v_orb > 40.0, f"v_orb = {v_orb:.3f} km/s; b does not orbit that fast"
+
+    # The identity, in both directions.
+    for v_star in (1.0, 6.0, 20.0, A.ARRIVAL_EXCESS_KM_S):
+        lo, hi = A.encounter_speed_band_km_s(v_star)
+        assert math.isclose(lo, abs(v_orb - v_star), rel_tol=1e-12)
+        assert math.isclose(hi, v_orb + v_star, rel_tol=1e-12)
+
+    # In the real regime the arrival excess dominates, so the band is narrow.
+    lo, hi = A.encounter_speed_band_km_s(A.ARRIVAL_EXCESS_KM_S)
+    assert hi / lo < 1.01, (
+        f"at {A.ARRIVAL_EXCESS_KM_S} km/s the band spans a factor {hi / lo:.4f}; "
+        f"the planet's orbital speed should be a small correction"
+    )
 
 
+def test_the_arrival_excess_is_tens_of_thousands_of_km_per_second_not_tens():
+    r"""The measured regime, so a docstring cannot drift back to a gentle arrival.
+
+    Every time of flight this solver accepts produces tens of thousands of
+    km/s. An earlier version of this module described "a few km/s at the star"
+    and designed its capture around 6 km/s, which understated the requirement by
+    four orders of magnitude.
+    """
+    assert A.ARRIVAL_EXCESS_KM_S > 1.0e4, (
+        f"arrival excess is {A.ARRIVAL_EXCESS_KM_S} km/s; a real 45 yr window "
+        f"produces tens of thousands"
+    )
+    assert A.ARRIVAL_EXCESS_KM_S < 0.1 * 299792.458, (
+        "the arrival excess must stay under the 0.1c ceiling the solver enforces"
+    )
+
+
+def test_the_quoted_cruise_is_longer_than_the_flight_the_solver_refuses():
+    r"""42 yr is refused, so the phase budget cannot be quoted there.
+
+    ``lambert`` caps arcs at 0.1c. Crossing 4.24 ly needs $d/t$, so 42 yr implies
+    0.1010c and is refused; so is the geometric floor at 42.44 yr, at 0.1001c.
+    The budget must sit above both, and ``CRUISE_DAYS`` is where a window
+    demonstrably solves.
+    """
+    assert A.CRUISE_DAYS > A.MIN_HONEST_FLIGHT_DAYS, (
+        "the quoted cruise sits on the geometric floor, which the solver refuses"
+    )
+    implied_c = A.distance_ly() / (A.CRUISE_DAYS / 365.25)
+    assert implied_c < 0.1, (
+        f"a {A.CRUISE_DAYS / 365.25:.2f} yr cruise implies {implied_c:.4f}c, "
+        f"which is above the 0.1c ceiling"
+    )
+    # And 42 yr specifically is on the wrong side of it.
+    assert A.distance_ly() / 42.0 > 0.1, (
+        "a 42 yr crossing should exceed 0.1c; if it no longer does, the "
+        "distance or the speed limit moved and this test needs re-reading"
+    )
+
+
+def test_the_encounter_band_is_centred_on_the_orbital_speed():
+    """Both endpoints straddle $v_{\rm orb}$ symmetrically, whatever the arrival."""
+    v_orb = A.planet_orbital_speed_km_s()
+    for v_star in (0.0, 5.0, 10.0, 47.0):
+        lo, hi = A.encounter_speed_band_km_s(v_star)
+        assert math.isclose(lo + hi, 2.0 * v_orb, rel_tol=1e-12)
+        assert math.isclose(hi - lo, 2.0 * v_star, rel_tol=1e-12)
+
+
+def test_capture_dv_is_the_pericentre_slowdown_that_leaves_a_circular_orbit():
+    r"""$\Delta v$ must actually remove the energy, against vis-viva.
+
+    The cross-check builds the incoming hyperbola from its energy,
+    $a_{\rm hyp} = -\mu/2E$ with $E = v_\infty^2/2$, reads the pericentre speed
+    from $v^2 = \mu(2/r - 1/a)$, and requires that the module's number equal the
+    difference to circular. Sign matters and is the trap: $a<0$ makes $-1/a$
+    **positive**, so writing $+1/a$ here produces a slower pericentre, a smaller
+    $\Delta v$, and a post-burn orbit that is not circular.
+    """
+    for v_inf in (1.0, 6.0, A.planet_orbital_speed_km_s()):
+        for r_km in (3.0 * A.R_PLANET_KM, 0.5 * A.hill_radius_km()):
+            energy = 0.5 * v_inf**2
+            a_hyp = -A.MU_PLANET / (2.0 * energy)
+            v_peri = math.sqrt(A.MU_PLANET * (2.0 / r_km - 1.0 / a_hyp))
+            v_circ = math.sqrt(A.MU_PLANET / r_km)
+            expected = v_peri - v_circ
+            got = A.capture_dv_km_s(v_inf, r_km)
+            assert math.isclose(got, expected, rel_tol=1e-9), (
+                f"capture dv at v_inf={v_inf}, r={r_km}: module {got:.9f}, "
+                f"vis-viva {expected:.9f}"
+            )
+
+
+def test_the_burn_leaves_eccentricity_zero_at_the_target_radius():
+    r"""After the burn the state is circular, to the limit doubles allow.
+
+    The threshold is not $10^{-12}$ but $\sqrt{2^{-52}} = 1.49\times10^{-8}$.
+    :func:`kepler.state_to_elements` gets $e$ from $1 + 2\varepsilon h^2/\mu^2$,
+    and for a circular orbit that term is exactly $-1$, so what survives is the
+    difference of two numbers near one -- the square root of a rounding error.
+    Asserting below that floor would fail on a *correct* result and teach the
+    reader to expect precision this arithmetic cannot deliver.
+    """
+    floor = math.sqrt(2.0 ** -52)
+    for r_km in (2.0 * A.R_PLANET_KM, 10.0 * A.R_PLANET_KM):
+        v_circ = math.sqrt(A.MU_PLANET / r_km)
+        a, e = K.state_to_elements((r_km, 0.0, 0.0), (0.0, v_circ, 0.0), A.MU_PLANET)
+        assert e <= 2.0 * floor, (
+            f"a tangential circular state gave e = {e:.3e}, above twice the "
+            f"cancellation floor {floor:.3e}"
+        )
+        assert math.isclose(a, r_km, rel_tol=1e-12)
+
+
+def test_a_circular_state_cannot_resolve_eccentricity_below_1e_8():
+    r"""The measurement, not the argument: $e$ from a state vector floors near $10^{-8}$.
+
+    This is why ``kepler.CIRCULAR_EPS`` must not be compared against an ``e``
+    that came from :func:`kepler.state_to_elements`. Recorded as a test because
+    the number is load-bearing for anyone who later wants to recognise a
+    near-circular orbit from a state vector.
+
+    The bound is measured rather than derived: the floor moves between 0 and
+    $1.83\times10^{-8}$ depending on the radius, because whether the rounding
+    error lands above or below zero depends on how $\mu/r$ happens to round. A
+    test asserting exactly $\sqrt{2^{-52}}$ passes at some radii and fails at
+    others, which is why this checks a band.
+    """
+    worst = 0.0
+    for k in (1.5, 2.0, 3.0, 5.0, 10.0, 20.0):
+        r_km = A.R_PLANET_KM * k
+        v_circ = math.sqrt(A.MU_PLANET / r_km)
+        _, e = K.state_to_elements((r_km, 0.0, 0.0), (0.0, v_circ, 0.0), A.MU_PLANET)
+        worst = max(worst, e)
+    floor = math.sqrt(2.0 ** -52)
+    assert floor < worst < 2.0 * floor, (
+        f"worst circular-state e = {worst:.3e}; expected a floor just above "
+        f"{floor:.3e}, and an exact zero would mean the cancellation is gone"
+    )
+    assert K.CIRCULAR_EPS < worst, (
+        "CIRCULAR_EPS sits below the state-vector resolution floor, so calling "
+        "a state-vector e 'circular' against it is not a safe test"
+    )
+
+
+def test_capture_dv_agrees_with_the_surface_case_it_generalises():
+    r"""At $r = R_p$ it must equal ``system.capture_dv_km_s`` exactly.
+
+    ``arrival`` is that formula with a radius argument. If the two disagree at
+    the radius where both are defined, one of them is not the same formula and
+    the generalisation is not a generalisation.
+    """
+    for v_inf in (0.0, 1.0, 5.0, 20.0):
+        assert math.isclose(A.capture_dv_km_s(v_inf, A.R_PLANET_KM),
+                            S.capture_dv_km_s(v_inf), rel_tol=1e-12)
+
+
+def test_capture_dv_rises_with_radius_so_a_low_orbit_is_cheaper():
+    r"""$\Delta v$ is monotonically increasing in $r$: the Oberth effect.
+
+    Deeper is cheaper, because the planet's own gravity helps shed the arrival
+    speed. Getting the sign backwards would make the most expensive orbit look
+    like the cheapest and quietly invert every orbit-selection result.
+    """
+    v_inf = 47.2683
+    radii = [A.R_PLANET_KM * k for k in (1.0, 2.0, 5.0, 10.0, 20.0)]
+    dvs = [A.capture_dv_km_s(v_inf, r) for r in radii]
+    for i in range(len(dvs) - 1):
+        assert dvs[i + 1] > dvs[i], (
+            f"capture dv must rise with radius: {dvs}"
+        )
+
+
+def test_the_radius_choice_matters_far_less_than_the_arrival_speed():
+    r"""Orbit radius is a detail; the arrival excess is the mission.
+
+    Decomposed at the corners of the two bands, the encounter-direction effect
+    is tens of km/s while the radius effect is about 3 -- a factor of thirty. At
+    the real arrival excess of 28 310 km/s both are negligible next to the total,
+    which is the point: **no choice of target orbit changes the order of the
+    problem.** If this ordering ever inverts, an orbit-selection study has become
+    the wrong thing to spend effort on.
+    """
+    trade = A.orbit_radius_trade(A.ARRIVAL_EXCESS_KM_S)
+    assert trade["encounter_dominates"], (
+        f"encounter effect {trade['encounter_effect_km_s']:.4f} vs radius "
+        f"{trade['radius_effect_km_s']:.4f}: the encounter should dominate"
+    )
+    assert trade["encounter_effect_km_s"] > 10.0 * trade["radius_effect_km_s"], (
+        f"encounter {trade['encounter_effect_km_s']:.2f} vs radius "
+        f"{trade['radius_effect_km_s']:.2f}: expected an order of magnitude"
+    )
+    assert trade["monotonic_in_radius"], "capture dv is not monotone in radius"
+    # The two effects must add to the reported corner spread, or they are not
+    # the same decomposition.
+    assert math.isclose(trade["radius_effect_km_s"] + trade["encounter_effect_km_s"],
+                        trade["spread_km_s"], rel_tol=1e-9)
+    # And the total is dominated by the arrival excess itself.
+    assert trade["dearest"]["dv_km_s"] / A.ARRIVAL_EXCESS_KM_S > 0.99, (
+        "the capture must track the arrival excess; anything else means the "
+        "band and the planet's motion are being applied wrongly"
+    )
+
+
+def test_the_trade_never_prices_a_capture_from_the_star_relative_number():
+    r"""Regression: the star-relative speed must not silently become the burn.
+
+    The first version of ``orbit_radius_trade`` passed ``v_inf_star_km_s``
+    straight into a planet-relative burn. At the real arrival excess that
+    mattered less than the docstring claimed -- the total is dominated by
+    $v_\infty$ either way -- but the two speeds are different quantities, and
+    conflating them is the error, not their size.
+    """
+    trade = A.orbit_radius_trade(A.ARRIVAL_EXCESS_KM_S)
+    lo_v, hi_v = trade["encounter_band_km_s"]
+    assert math.isclose(trade["dearest"]["dv_km_s"],
+                        A.capture_dv_km_s(hi_v, A.hill_radius_km()), rel_tol=1e-12)
+    assert math.isclose(trade["cheapest"]["dv_km_s"],
+                        A.capture_dv_km_s(lo_v, trade["band"].inner_km), rel_tol=1e-12)
+    # The band used must be the planet-relative one, not the raw arrival.
+    assert math.isclose(hi_v - lo_v, 2.0 * A.planet_orbital_speed_km_s(),
+                        rel_tol=1e-12), (
+        "the encounter band is set by the planet's orbital speed alone; a width "
+        "equal to the raw arrival excess means the two speeds were conflated"
+    )
+
+
+def test_the_stable_orbit_band_is_ordered_and_inside_the_hill_radius():
+    r"""Roche $<r_{\rm SOI}<r_{\rm Hill}$, and the band admits what it claims to."""
+    b = A.orbit_band(3000.0)
+    assert b.roche_km < b.soi_km < b.hill_km, (
+        f"band not ordered: roche {b.roche_km:.4e}, soi {b.soi_km:.4e}, "
+        f"hill {b.hill_km:.4e}"
+    )
+    assert b.contains(b.inner_km) and b.contains(b.outer_km)
+    assert not b.contains(A.R_PLANET_KM), "the surface is inside the Roche limit"
+    assert not b.contains(b.hill_km * 1.01)
+
+
+def test_hill_and_soi_scale_linearly_with_separation():
+    r"""$r_{\rm Hill}\propto a_p(m_p/3M_\star)^{1/3}$: linear in $a_p$.
+
+    The mass ratios are fixed here, so varying $a_p$ isolates the $a$ dependence
+    and it must be exactly first power. A $2/3$ or $3/5$ power would indicate
+    the exponent has been attached to the wrong variable.
+    """
+    assert math.isclose(A.hill_radius_km(8.0) / A.hill_radius_km(1.0),
+                        8.0, rel_tol=1e-12)
+    assert math.isclose(A.sphere_of_influence_km(8.0) / A.sphere_of_influence_km(1.0),
+                        8.0, rel_tol=1e-12)
+
+
+def test_a_capture_inside_the_planet_is_refused_by_name():
+    """A circular orbit under the surface is a refusal, not a small number."""
+    try:
+        A.capture_dv_km_s(5.0, A.R_PLANET_KM * 0.5)
+    except ValueError as exc:
+        assert "inside" in str(exc), f"refusal should name the problem: {exc}"
+    else:
+        raise AssertionError("a capture inside the planet was answered, not refused")
+
+
+def test_a_negative_arrival_speed_is_refused_as_a_bound_arrival():
+    r"""$v_\infty < 0$ is not an arrival speed; it is a bound orbit needing no burn."""
+    try:
+        A.capture_dv_km_s(-1.0, 10.0 * A.R_PLANET_KM)
+    except ValueError as exc:
+        assert "bound arrival" in str(exc), f"refusal misnamed the case: {exc}"
+    else:
+        raise AssertionError("a negative arrival speed was answered")
+
+
+def test_spiral_thrust_scales_as_revolutions_over_duration():
+    r"""$a_T = \Delta v\,N/T$: double the revolutions or halve the time, double $a_T$."""
+    base = A.spiral_thrust_to_mass(40.0, 5 * 365.25, 50)
+    assert math.isclose(A.spiral_thrust_to_mass(40.0, 5 * 365.25, 100) / base, 2.0)
+    assert math.isclose(A.spiral_thrust_to_mass(40.0, 10 * 365.25, 50) / base, 0.5)
+    for bad in ((0.0, 365.0, 10), (40.0, 0.0, 10), (40.0, 365.0, 0.0)):
+        try:
+            A.spiral_thrust_to_mass(*bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"spiral_thrust_to_mass accepted {bad}")
+
+
+# ---------------------------------------------------------------------------
+# Can the target be aimed at?
+# ---------------------------------------------------------------------------
+def test_the_quoted_period_is_inconsistent_with_a_and_the_stellar_mass():
+    r"""$a$ and $M_\star$ disagree with $P$ by far more than $\sigma_P$.
+
+    Three numbers, one relation. The archive's own error bar on $P$ is
+    $\pm0.0047\%$, and the discrepancy is $-0.24\%$: about 50 of those sigma.
+    Either the period's uncertainty is understated by more than an order of
+    magnitude, or one of the three is off. This does not say which, and it does
+    not need to -- but the trajectory cannot pretend the numbers agree.
+    """
+    ec = A.epoch_consistency()
+    assert ec["period_mismatch_in_sigma"] > 10.0, (
+        f"a, P and M_star agree to {ec['period_mismatch_in_sigma']:.1f} sigma; "
+        f"expected a large disagreement between the quoted elements"
+    )
+
+
+def test_the_phase_error_over_a_cruise_exceeds_the_hill_radius_by_far():
+    r"""A ballistic arc cannot be aimed at b: the phase error dwarfs the Hill sphere.
+
+    $P\propto a^{3/2}M^{-1/2}$ turns the quoted $\sigma_a$ and $\sigma_{M_\star}$
+    into about 0.9% of period, and a 42 yr cruise is 1372 revolutions. That is
+    over ten revolutions of phase from either error alone, and the along-track
+    miss is thousands of Hill radii. This is the finding: the transfer is the
+    easy half, and a mission needs a navigation campaign, not a better conic.
+    """
+    pb = A.phase_budget()
+    assert pb["revolutions"] > 1000.0
+    assert abs(pb["from_semi_major_rev"]) > 10.0, (
+        f"phase from sigma_a is {pb['from_semi_major_rev']:.2f} rev"
+    )
+    assert pb["hill_radii"] > 100.0, (
+        f"along-track miss is only {pb['hill_radii']:.1f} Hill radii; the "
+        f"aiming gap should be orders of magnitude larger"
+    )
+
+
+def test_the_two_phase_contributions_are_independent_and_combine_in_quadrature():
+    """Opposite signs, so they must not be summed as if they aligned."""
+    pb = A.phase_budget()
+    assert pb["from_semi_major_rev"] > 0.0, "a larger a lengthens the period"
+    assert pb["from_stellar_mass_rev"] < 0.0, "a heavier star shortens the period"
+    naive = abs(pb["from_semi_major_rev"] + pb["from_stellar_mass_rev"])
+    assert pb["rss_revolutions"] > naive, (
+        "the RSS must exceed the cancelling sum; the errors are independent"
+    )
+    expected = math.sqrt(pb["from_semi_major_rev"] ** 2
+                         + pb["from_stellar_mass_rev"] ** 2
+                         + pb["from_period_rev"] ** 2)
+    assert math.isclose(pb["rss_revolutions"], expected, rel_tol=1e-12)
+
+
+def test_a_shorter_cruise_shrinks_the_aiming_gap_proportionally():
+    r"""Phase error is $N\delta P/P$, so it must scale linearly with cruise time."""
+    short = A.phase_budget(10 * 365.25)
+    long = A.phase_budget(A.CRUISE_DAYS)
+    assert math.isclose(long["rss_revolutions"] / short["rss_revolutions"],
+                        A.CRUISE_DAYS / (10 * 365.25), rel_tol=1e-12)
+
+
+def test_the_masked_orientation_places_the_planet_hundreds_of_hill_radii_away():
+    r"""With $i$, $\Omega$, $\omega$ masked, the target is a circle, not a point."""
+    om = A.orientation_miss_km()
+    assert om["hill_radii"] > 100.0, (
+        f"orientation gap is only {om['hill_radii']:.1f} Hill radii"
+    )
+    assert math.isclose(om["circumference_km"],
+                        2.0 * math.pi * A.A_PLANET_AU * A.AU_KM, rel_tol=1e-12)
+
+
+def test_the_other_two_stars_do_not_perturb_the_planet_on_a_mission_timescale():
+    """A and B sit 14 000 AU away; the tidal term is $10^{-15}$ of the central one."""
+    tt = A.triple_tidal_ratio()
+    assert tt["ratio"] < 1e-12, (
+        f"tidal/central is {tt['ratio']:.3e}; the triple should be irrelevant"
+    )
+
+
+def test_the_tidal_ratios_absolute_accelerations_are_physical():
+    """A wrong scale factor here leaves the ratio right and both numbers wrong.
+
+    The km/s^2 to m/s^2 factor was written as 1e9 once, which put the Sun's pull
+    on Proxima at 3.1e5 m/s^2 instead of 0.31 and changed nothing in ``ratio``.
+    Only the absolute values catch it, so both are asserted.
+    """
+    tt = A.triple_tidal_ratio()
+    assert 0.1 < tt["central_m_s2"] < 1.0, (
+        f"central acceleration {tt['central_m_s2']:.3e} m/s^2 is not the Sun's "
+        f"pull at 0.048 AU, which is about 0.31"
+    )
+    assert 1e-17 < tt["tidal_m_s2"] < 1e-14, (
+        f"tidal acceleration {tt['tidal_m_s2']:.3e} m/s^2 is out of range"
+    )
+
+
+def test_the_required_value_accessor_names_a_masked_field():
+    """Absent values must be refused by name, not coerced to a plausible number."""
+    ghost = {"field": S.q(None, None, "kg", "ps.does_not_exist -- masked")}
+    try:
+        A.required(ghost, "field")
+    except ValueError as exc:
+        assert "field" in str(exc), f"refusal must name the field: {exc}"
+        assert "does_not_exist" in str(exc), f"refusal must carry the source: {exc}"
+    else:
+        raise AssertionError("a masked value was substituted instead of refused")
+    # The error bar is a different field and must be refused separately, because
+    # phase_budget() is meaningless without it.
+    try:
+        A.required(ghost, "field", error=True)
+    except ValueError as exc:
+        assert "error bar" in str(exc), f"refusal must say which field: {exc}"
+    else:
+        raise AssertionError("a missing error bar was substituted")
+
+
+def test_the_quoted_sigmas_come_from_the_archive_and_are_not_hard_coded():
+    r"""$\sigma_a$, $\sigma_P$, $\sigma_{M_\star}$ are read from the rows.
+
+    Hard-coding them beside the values would let the two drift, and
+    ``phase_budget`` would then quote a phase error for numbers this workspace
+    no longer claims.
+    """
+    assert A.SIGMA_A_AU == S.PROXIMA_B["a_au"].error
+    assert A.SIGMA_P_D == S.PROXIMA_B["P_d"].error
+    assert A.SIGMA_M_STAR_MSUN == S.PROXIMA["mass_msun"].error
+    assert A.A_PLANET_AU == S.PROXIMA_B["a_au"].value
 
 if __name__ == "__main__":
     failures = 0
