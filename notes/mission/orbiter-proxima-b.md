@@ -5,7 +5,12 @@ half of the problem: how to get a spacecraft from Earth to the neighbourhood of
 Proxima Centauri. `search.py` finds departure dates and times of flight whose
 Lambert arc lands on the star. This file asks the next question — what does it
 cost to *stop*, and can it be aimed at the planet at all — and the answers are
-uncomfortable in two separate ways.
+uncomfortable in three separate ways.
+
+**For the write-up, read `orbiter-paper-report.md` in this directory.** It is
+the paper-shaped version of the same numbers, with the full input table, the
+equations written out, a cross-check table, and an explicit assumptions and
+unknowns section. This file is the working note; that one is the document.
 
 Every number below is `derived` in `src/trajectory/arrival.py` from the quoted
 archive values, and the module is the authority. Run it directly:

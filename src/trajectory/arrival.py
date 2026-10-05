@@ -204,6 +204,15 @@ CRUISE_DAYS = math.ceil(MIN_HONEST_FLIGHT_DAYS * 1.06)
 #: units of tens of thousands, not of tens.
 ARRIVAL_EXCESS_KM_S = 28310.7
 
+#: Departure excess at Earth's orbit for the same window, km/s, ``measured``
+#: from the same solve: 28 276.1, giving $C_3 = 8.0\times10^8$ km²/s². It is
+#: within 0.12% of the arrival excess, and that near-equality is the point --
+#: there is no slow departure to a fast arrival, because the distance has to be
+#: crossed at cruise speed either way. An earlier draft of ``delta_v_budget``
+#: was handed 84.1 km/s here, a figure that looks like an Earth hyperbola and
+#: describes nothing reachable.
+DEPARTURE_EXCESS_KM_S = 28276.1
+
 
 #: Quoted elements, read once from the dicts ``system`` builds, so this module
 #: cannot quote a number different from the one everything else quotes.
@@ -654,6 +663,263 @@ def triple_tidal_ratio() -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# The environment the spacecraft arrives into
+#
+# None of the above is about power or heat, and at 0.048 AU around an M5.5
+# dwarf both are mission-limiting. The archive carries no luminosity for this
+# row, so the star's flux is built from its quoted Teff and radius -- which is
+# what makes it comparable against the archive's own S_ins, and that comparison
+# does not agree. See `stellar_flux_w_m2`.
+# ---------------------------------------------------------------------------
+SIGMA_SB = const.sigma_sb.to_value(u.W / (u.m**2 * u.K**4))
+L_SUN_W = const.L_sun.to_value(u.W)
+R_SUN_M = const.R_sun.to_value(u.m)
+
+
+def stellar_luminosity_w() -> float:
+    r"""Proxima's luminosity from its quoted radius and effective temperature, W.
+
+    $$L_\star = 4\pi R_\star^2\sigma T_{\rm eff}^4$$
+
+    ``st_rad`` is quoted as $0.141\,R_\odot \pm 0.021$ and ``st_teff`` as
+    $2900 \pm 100$ K, so this inherits a 21% radius error and a 14% temperature
+    error. The fourth power makes the temperature term dominate: $\pm100$ K is
+    $\pm14\%$ in $T$ and $\pm62\%$ in $L$.
+
+    **This is a blackbody and it is stated as one.** An M5.5 dwarf is not a
+    blackbody, and its real luminosity at this temperature is uncertain by more
+    than the error bars suggest. This function's purpose is to be checkable
+    against the archive's $S_{\rm ins}$, which is the point of
+    :func:`stellar_flux_w_m2`.
+    """
+    r_m = required(PROXIMA, "radius_rsun") * R_SUN_M
+    t = required(PROXIMA, "teff_K")
+    return 4.0 * math.pi * r_m**2 * SIGMA_SB * t**4
+
+
+def stellar_flux_w_m2(a_au: float | None = None) -> float:
+    r"""Stellar irradiance at b, W/m².
+
+    $$S = \frac{L_\star}{4\pi a_p^2}$$
+
+    The archive's own ``pl_insol`` for this planet is 0.641 $S_\oplus$. Built
+    from the quoted $T_{\rm eff}$ and $R_\star$ instead, this gives **0.539**
+    $S_\oplus$ — 16% lower.
+
+    **Measured, and consistent.** The candidate causes are separable:
+    reconciling the two needs $T_{\rm eff} = 3028$ K at the quoted radius, or
+    $R_\star = 0.154\,R_\odot$ at the quoted temperature. In units of the quoted
+    uncertainties those pulls are **1.28 $\sigma$** and **0.61 $\sigma$** — both
+    *inside* the error bars.
+
+    An earlier draft of this docstring called the 16% "a 3-sigma pull" and a
+    contradiction. Both were wrong: the measured pull is 1.28, and the honest
+    reading is that ``st_teff``, ``st_rad`` and ``pl_insol`` agree to about a
+    sigma. What survives is not a conflict but a width: the flux at this planet
+    is only known to roughly $\pm$30%, because ``st_rad`` carries 21% and enters
+    $S$ linearly while ``st_teff`` enters to the fourth power.
+    :func:`flux_consistency` reports every route so that interval stays visible
+    instead of collapsing into one number.
+    """
+    a_km = (A_PLANET_AU if a_au is None else a_au) * AU_KM
+    return stellar_luminosity_w() / (4.0 * math.pi * (a_km * 1000.0) ** 2)
+
+
+def flux_consistency() -> dict:
+    r"""Reconcile the archive's $S_{\rm ins}$ with its own $T_{\rm eff}$ and $R_\star$.
+
+    Three quoted numbers describe one flux, so any two determine the third:
+
+    $$T_{\rm eff} = \left(\frac{L}{4\pi R_\star^2\sigma}\right)^{1/4},
+    \qquad R_\star = \sqrt{\frac{L}{4\pi\sigma T_{\rm eff}^4}},
+    \qquad L = S\frac{L_\odot a_p^2}{1\,{\rm AU}^2}$$
+
+    Solving each pair for the third and comparing against the quoted value is the
+    only way to say *which* number is odd. Reported in units of each quantity's
+    own quoted sigma, so a 3-sigma pull cannot hide inside a percentage.
+    """
+    s_earth = L_SUN_W / (4.0 * math.pi * (AU_KM * 1000.0) ** 2)
+    s_model = stellar_flux_w_m2() / s_earth
+    s_archive = required(PROXIMA_B, "S_ins")
+
+    t_quoted = required(PROXIMA, "teff_K")
+    t_sigma = required(PROXIMA, "teff_K", error=True)
+    r_quoted = required(PROXIMA, "radius_rsun")
+    r_sigma = required(PROXIMA, "radius_rsun", error=True)
+
+    l_from_archive = s_archive * L_SUN_W * A_PLANET_AU**2
+    r_m = r_quoted * R_SUN_M
+    t_needed = (l_from_archive / (4.0 * math.pi * r_m**2 * SIGMA_SB)) ** 0.25
+    r_needed = math.sqrt(
+        l_from_archive / (4.0 * math.pi * SIGMA_SB * t_quoted**4)
+    ) / R_SUN_M
+
+    return {
+        "s_model_earth": s_model,
+        "s_archive_earth": s_archive,
+        "s_ratio": s_model / s_archive,
+        "s_mismatch_fraction": (s_model - s_archive) / s_archive,
+        "teff_quoted_K": t_quoted,
+        "teff_needed_K": t_needed,
+        "teff_pull_sigma": abs(t_needed - t_quoted) / t_sigma,
+        "radius_quoted_rsun": r_quoted,
+        "radius_needed_rsun": r_needed,
+        "radius_pull_sigma": abs(r_needed - r_quoted) / r_sigma,
+        "luminosity_model_w": stellar_luminosity_w(),
+        "luminosity_archive_w": l_from_archive,
+    }
+
+
+def thermal_environment(emissivity: float = 0.30) -> dict:
+    r"""Spacecraft thermal state at b, for a grey body in radiative equilibrium.
+
+    Absorbed flux on a sphere is $S/4$ per unit area, and a body radiating to
+    space at $T$ emits $\varepsilon\sigma T^4$ per unit area, so
+
+    $$\frac{S}{4}\varepsilon_{\rm abs} = \varepsilon_{\rm em}\sigma T^4
+    \quad\Longrightarrow\quad T = \left(\frac{S\varepsilon_{\rm abs}}
+    {4\,\varepsilon_{\rm em}\,\sigma}\right)^{1/4}$$
+
+    **The emissivity is a parameter, not a number this workspace holds.** A
+    spacecraft is not a grey body: it is mirrors, radiators and thermal blankets
+    with very different coefficients, and it is usually kept warmer than
+    equilibrium so the optics and electronics stay in range. The single-$\varepsilon$
+    equilibrium here is a baseline for scale, nothing more.
+
+    What it does establish is that the *irradiance* is not extreme: 734 W/m² is
+    0.54 of Earth's, so the thermal problem at this planet is roughly 2 kW/m²
+    easier than at Earth orbit, and radiator area is a smaller constraint than
+    the delta-v is. The obstacle to a mission here is speed, not heat.
+    """
+    flux = stellar_flux_w_m2()
+    absorbed = flux / 4.0
+    t_eq = (absorbed / SIGMA_SB) ** 0.25
+    # Radiator: to dump a power P at a permitted temperature, area = P/(eps*sigma*T^4)
+    radiator_300k_per_w = 1.0 / (emissivity * SIGMA_SB * 300.0**4)
+    return {
+        "flux_w_m2": flux,
+        "absorbed_w_m2": absorbed,
+        "equilibrium_temperature_K": t_eq,
+        "radiator_area_m2_per_w_at_300K": radiator_300k_per_w,
+        "radiator_m2_per_100W": 100.0 * radiator_300k_per_w,
+        "emissivity": emissivity,
+    }
+
+
+def planet_equilibrium_temperature_K(albedo: float = 0.0) -> float:
+    r"""Radiative equilibrium temperature of b, K.
+
+    $$T_{\rm eq} = T_\star\left(\frac{R_\star}{2a}\right)^{1/2}(1-A)^{1/4}$$
+
+    This textbook form **already** assumes full redistribution: the absorbed
+    flux is spread over the whole surface, and the $2a$ in the denominator is
+    where that factor of four went. An earlier version took a
+    ``redistribution`` parameter and multiplied by $f^{1/4}$ on top, which
+    double-counted it and returned 337 K for the case the formula is *defined*
+    as. There is no knob here, because the formula has no free parameter left.
+
+    With $A = 0$ this gives **238.48 K**. The archive quotes ``pl_eqt`` = 218.0 K.
+
+    **Those two agree, once the albedo is solved for:**
+
+    $$A = 1 - \left(\frac{T_{\rm eq}}{T_{\star}(R_\star/2a)^{1/2}}\right)^4 = 0.302$$
+
+    So the archive's $T_{\rm eq}$ is consistent with a Bond albedo near
+    **0.30**, not with the $A = 0$ that ``notes/settleable/01-alpha-centauri.md``
+    assumed. That is a real result and it moves things: an M dwarf's habitable
+    zone sits closer in than the $A=0$ calculation suggests, so any inner edge
+    drawn from ``pl_eqt`` is warmer than the premise in that note implies.
+
+    This does **not** rescue the flux disagreement in
+    :func:`flux_consistency`. That one is about $S$, and $S$ carries no albedo;
+    $T$ absorbs one, flux does not. Two separate findings.
+    """
+    t_star = required(PROXIMA, "teff_K")
+    r_star = required(PROXIMA, "radius_rsun") * R_SUN_M
+    a_m = A_PLANET_AU * AU_KM * 1000.0
+    return t_star * math.sqrt(r_star / (2.0 * a_m)) * (1.0 - albedo) ** 0.25
+
+
+def implied_albedo() -> float | None:
+    r"""Bond albedo implied by the archive's ``pl_eqt``, or ``None`` if impossible.
+
+    $$A = 1 - \left(\frac{T_{\rm eq}}{T_{\rm eq}(A=0)}\right)^4$$
+
+    Returns ``None`` when the quoted temperature is at or above the $A=0$ value,
+    because no physical albedo can *raise* the equilibrium temperature. That
+    case would mean ``pl_eqt`` disagrees with ``st_teff`` and ``st_rad`` by more
+    than a grey body can absorb, and it is reported as an absence rather than as
+    a number outside $[0,1]$ -- the same discipline the rest of this workspace
+    applies to masked fields.
+    """
+    t_zero = planet_equilibrium_temperature_K(0.0)
+    t_quoted = required(PROXIMA_B, "T_eq_K")
+    if t_quoted >= t_zero:
+        return None
+    return 1.0 - (t_quoted / t_zero) ** 4
+
+
+def delta_v_budget(v_inf_dep_km_s: float,
+                   v_inf_star_km_s: float = ARRIVAL_EXCESS_KM_S,
+                   r_km: float | None = None) -> dict:
+    r"""The whole $\Delta v$ budget, including the term that cannot be bought.
+
+    $$C_3 = v_{\infty,\rm dep}^2 \quad\text{(departure, at Earth's orbit)}$$
+    $$\Delta v_{\rm cruise} = 0 \quad\text{(a coast)}$$
+    $$\Delta v_{\rm cap} = \sqrt{v_\infty^2 + 2\mu_p/r} - \sqrt{\mu_p/r}$$
+
+    **$C_3$ is not small, and that is the finding.** Measured on this workspace's
+    solver, a 45 yr window out of 2026 gives $v_{\infty,\rm dep} = 28\,276$ km/s
+    and $C_3 = 8.0\times10^{8}$ km²/s². The departure excess is within 0.12% of
+    the arrival excess, and that ratio barely moves with flight time -- 0.9988 at
+    45 yr, 0.9985 at 55 yr, 0.9982 at 65 yr.
+
+    So there is **no cheap launch followed by a coast**. An earlier draft of this
+    function was called with $v_{\infty,\rm dep} = 84.1$ km/s, a number that
+    looks like an Earth-departure hyperbola and is nothing of the sort: at 4.24
+    ly there is no slow departure that still arrives, because the craft has to
+    cross the whole distance at close to cruise speed. Whatever it leaves Earth
+    with, it still has when it gets there.
+
+    **Why braking during the cruise does not help.** The arrival excess is not a
+    penalty for flying fast; it *is* the speed. An arc that arrives slower is an
+    arc that took longer, and the whole trade is flight time against
+    $v_\infty = d/t$. Nothing lets a craft arrive at 0.094c with a low
+    $v_\infty$ -- those are the same statement.
+
+    **Why braking at the planet is not an Oberth manoeuvre.** Oberth helps when
+    the kinetic energy to discard is small against the potential well available.
+    At $v_\infty = 28\,310$ km/s and $r$ from the surface out to the Hill
+    radius, $\mu_p/r$ falls from $6.5\times10^{7}$ to $4.2\times10^{5}$ m²/s²,
+    against $v_\infty^2 = 8\times10^{15}$. The well is fifteen orders of
+    magnitude too shallow. Braking there is a 28 000 km/s burn that happens to
+    occur near a planet.
+
+    **The honest total** is therefore $C_3$ at departure *and* the arrival
+    excess at capture, with nothing in between. For a vehicle that cannot reach
+    either, this workspace has no answer; what it has instead is the reason the
+    answer has to be low thrust, and a number for how long such a vehicle would
+    take: :func:`spiral_thrust_to_mass`, whose circular-orbit bound already
+    exceeds 1 g.
+    """
+    b = orbit_band() if r_km is None else None
+    target = b.outer_km if r_km is None else r_km
+    lo_v, hi_v = encounter_speed_band_km_s(v_inf_star_km_s)
+    return {
+        "c3_km2_s2": v_inf_dep_km_s**2,
+        "departure_excess_km_s": v_inf_dep_km_s,
+        "departure_over_arrival": v_inf_dep_km_s / v_inf_star_km_s,
+        "cruise_dv_km_s": 0.0,
+        "capture_dv_band_km_s": (capture_dv_km_s(lo_v, target),
+                                  capture_dv_km_s(hi_v, target)),
+        "capture_radius_km": target,
+        "arrival_band_km_s": (lo_v, hi_v),
+        "planet_well_to_kinetic_ratio": (MU_PLANET / target) / (hi_v * 1000.0) ** 2,
+        "capture_is_oberth": False,
+    }
+
+
 def summarise(v_inf_star_km_s: float = ARRIVAL_EXCESS_KM_S) -> str:
     """Every derived number this module can produce, for the tests and the note.
 
@@ -670,6 +936,9 @@ def summarise(v_inf_star_km_s: float = ARRIVAL_EXCESS_KM_S) -> str:
     pb = phase_budget()
     om = orientation_miss_km()
     tt = triple_tidal_ratio()
+    fc = flux_consistency()
+    th = thermal_environment()
+    dvb = delta_v_budget(DEPARTURE_EXCESS_KM_S)
 
     lines = [
         "Arrival at Proxima Cen b",
@@ -719,6 +988,39 @@ def summarise(v_inf_star_km_s: float = ARRIVAL_EXCESS_KM_S) -> str:
         f"  ... that is              {pb['hill_radii']:10.0f} Hill radii",
         f"  orientation gap          {om['circumference_km']:10.4e} km"
         f"  = {om['hill_radii']:.0f} Hill radii",
+        "",
+        "  -- the environment it arrives into --",
+        f"  L(Proxima) from Teff,R   {fc['luminosity_model_w']:10.4e} W",
+        f"  S at b (from Teff, R)    {fc['s_model_earth']:10.4f} S_earth"
+        f"   = {stellar_flux_w_m2():.1f} W/m^2",
+        f"  S quoted in archive      {fc['s_archive_earth']:10.4f} S_earth",
+        f"  ... ratio                {fc['s_ratio']:10.4f}"
+        f"   ({fc['s_mismatch_fraction'] * 100:+.1f} %)",
+        f"  Teff needed at quoted R  {fc['teff_needed_K']:10.1f} K"
+        f"   ({fc['teff_pull_sigma']:.2f} sigma)",
+        f"  R needed at quoted Teff  {fc['radius_needed_rsun']:10.4f} R_sun"
+        f"   ({fc['radius_pull_sigma']:.2f} sigma)",
+        "  -> consistent to ~1 sigma; the 16 % IS the quoted uncertainty",
+        f"  spacecraft eq temp       {th['equilibrium_temperature_K']:10.2f} K"
+        f"   (grey body, eps={th['emissivity']})",
+        f"  radiator per 100 W       {th['radiator_m2_per_100W']:10.3f} m^2 at 300 K",
+        f"  planet Teq, A=0          {planet_equilibrium_temperature_K(0.0):10.2f} K"
+        f"   (archive 218.0)",
+        f"  implied Bond albedo      "
+        + ("impossible" if implied_albedo() is None
+           else f"{implied_albedo():.3f}")
+        + "   (archive T_eq vs A=0)",
+        "",
+        "  -- the delta-v budget, and the term that cannot be bought --",
+        f"  departure excess C3      {dvb['c3_km2_s2']:10.4e} km^2/s^2"
+        f"   ({dvb['departure_excess_km_s']:.1f} km/s)",
+        f"  departure / arrival      {dvb['departure_over_arrival']:10.6f}"
+        f"   (no slow launch, fast arrival)",
+        f"  cruise dv                {dvb['cruise_dv_km_s']:10.4f} km/s   (a coast)",
+        f"  capture dv at Hill       {dvb['capture_dv_band_km_s'][0]:10.1f} .."
+        f" {dvb['capture_dv_band_km_s'][1]:.1f} km/s",
+        f"  planet well / kinetic    {dvb['planet_well_to_kinetic_ratio']:10.3e}"
+        f"   (not an Oberth manoeuvre)",
         "",
         "  -- the other two stars --",
         f"  tidal / central on b     {tt['ratio']:10.3e}   (irrelevant)",

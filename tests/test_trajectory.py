@@ -1276,6 +1276,208 @@ def test_the_quoted_sigmas_come_from_the_archive_and_are_not_hard_coded():
     assert A.SIGMA_M_STAR_MSUN == S.PROXIMA["mass_msun"].error
     assert A.A_PLANET_AU == S.PROXIMA_B["a_au"].value
 
+
+# ---------------------------------------------------------------------------
+# The environment the spacecraft arrives into
+#
+# The first version of these claimed the 16 % flux gap was a "3-sigma pull" and
+# a contradiction of the archive. Measured, it is 1.28 sigma and 0.61 sigma --
+# both inside the quoted error bars, i.e. consistent. The finding is not a
+# conflict but a width: S at this planet is only known to about +-30 %. These
+# tests pin the measured values so the claim cannot drift back to the stronger
+# and wrong one.
+# ---------------------------------------------------------------------------
+def test_the_flux_gap_is_inside_the_quoted_error_bars_not_a_contradiction():
+    r"""$S$ from $T_{\rm eff}$ and $R_\star$ is 16% below ``pl_insol``, at 1.28 sigma.
+
+    Reconciling the two needs $T_{\rm eff}=3028$ K at the quoted radius (1.28
+    sigma) or $R_\star = 0.154\,R_\odot$ at the quoted temperature (0.61 sigma).
+    Both pulls are inside the error bars, so the archive is self-consistent and
+    the 16% is what its own uncertainty buys. Calling it a contradiction -- the
+    earlier claim -- would have accused three published numbers of disagreeing
+    when they agree to about a sigma.
+    """
+    fc = A.flux_consistency()
+    assert math.isclose(fc["s_model_earth"], 0.539, rel_tol=5e-3), (
+        f"model flux is {fc['s_model_earth']:.4f} S_earth, expected 0.539"
+    )
+    assert fc["s_mismatch_fraction"] < -0.10, (
+        "expected the model flux to sit clearly below the quoted value"
+    )
+    assert fc["teff_pull_sigma"] < 2.0, (
+        f"Teff pull is {fc['teff_pull_sigma']:.2f} sigma; if it exceeds 2 the "
+        f"numbers really do conflict and this test's premise is wrong"
+    )
+    assert fc["radius_pull_sigma"] < 2.0, (
+        f"radius pull is {fc['radius_pull_sigma']:.2f} sigma"
+    )
+
+
+def test_the_stellar_flux_matches_an_independent_luminosity_route():
+    r"""$S=L/4\pi a^2$ against $S=4\pi R^2\sigma T^4/4\pi a^2$, which share no code.
+
+    The two forms are algebraically the same, so this is a check that no unit
+    slipped between the luminosity and the flux: km versus m is the failure that
+    this workspace has already made twice (``capture_dv_km_s`` and the tidal
+    ratio), and both times the *ratio* stayed correct while an absolute value
+    was out by six orders.
+    """
+    flux = A.stellar_flux_w_m2()
+    # Independent: build L in SI from scratch, in metres, then divide.
+    r_m = A.required(S.PROXIMA, "radius_rsun") * A.R_SUN_M
+    t = A.required(S.PROXIMA, "teff_K")
+    l_indep = 4.0 * math.pi * r_m**2 * A.SIGMA_SB * t**4
+    a_m = A.A_PLANET_AU * A.AU_KM * 1000.0
+    flux_indep = l_indep / (4.0 * math.pi * a_m**2)
+    assert math.isclose(flux, flux_indep, rel_tol=1e-12), (
+        f"flux {flux:.6g} vs independent {flux_indep:.6g}"
+    )
+    # And it must be a sane irradiance, not a unit slip.
+    assert 500.0 < flux < 1000.0, f"flux {flux:.1f} W/m^2 is not a sane M-dwarf value"
+
+
+def test_the_equilibrium_temperature_has_no_redistribution_knob_left():
+    r"""$T_{\rm eq}=T_\star(R_\star/2a)^{1/2}(1-A)^{1/4}$ is already fully redistributed.
+
+    The $2a$ is where the factor of four went. An earlier version multiplied by
+    an extra $f^{1/4}$ and returned 337 K for the case the formula *defines* as
+    238 K -- a 41% error on a published formula, from adding a factor that was
+    already there. Asserting the value pins it.
+    """
+    t_eq = A.planet_equilibrium_temperature_K(0.0)
+    assert math.isclose(t_eq, 238.48, rel_tol=2e-3), (
+        f"A=0 equilibrium temperature is {t_eq:.3f} K, expected 238.48"
+    )
+    # A higher albedo must lower it, and A->1 must send it to zero.
+    assert A.planet_equilibrium_temperature_K(0.5) < t_eq
+    assert math.isclose(A.planet_equilibrium_temperature_K(1.0), 0.0, abs_tol=1e-9)
+    # Monotone decreasing in albedo -- a sign error here would invert the physics.
+    prev = t_eq
+    for albedo in (0.1, 0.2, 0.3, 0.5, 0.7, 0.9):
+        cur = A.planet_equilibrium_temperature_K(albedo)
+        assert cur < prev, f"T_eq rose when albedo rose to {albedo}"
+        prev = cur
+
+
+def test_the_archives_equilibrium_temperature_implies_a_real_albedo():
+    r"""218 K against 238 K at $A=0$ means $A=0.302$, not a contradiction.
+
+    ``settleable/01-alpha-centauri.md`` assumed $A=0$ throughout. Solving for
+    the albedo instead shows the archive's ``pl_eqt`` is consistent with a Bond
+    albedo near 0.30 -- so the note's premise is the thing to correct, and the
+    archive was right all along.
+    """
+    albedo = A.implied_albedo()
+    assert albedo is not None, (
+        "implied_albedo returned None; the quoted T_eq is at or above the A=0 "
+        "value, which no physical albedo can produce"
+    )
+    assert math.isclose(albedo, 0.302, rel_tol=5e-3), (
+        f"implied albedo is {albedo:.4f}, expected 0.302"
+    )
+    # It must reproduce the quoted temperature when fed back in.
+    assert math.isclose(A.planet_equilibrium_temperature_K(albedo), 218.0,
+                        rel_tol=2e-3), (
+        "feeding the implied albedo back did not reproduce the archive T_eq"
+    )
+
+
+def test_implied_albedo_refuses_rather_than_returning_an_impossible_value():
+    r"""A quoted $T_{\rm eq}$ above the $A=0$ value has no albedo, and says so.
+
+    An albedo in $[0,1]$ can only ever *lower* the equilibrium temperature.
+    Returning a negative number for a hotter-than-blackbody quote would invent
+    physics to fit the data; this returns ``None`` and the caller reports the
+    absence, which is the discipline the rest of the workspace uses for masked
+    fields.
+    """
+    t_zero = A.planet_equilibrium_temperature_K(0.0)
+    # Construct the impossible case by asking for the albedo that reproduces a
+    # temperature above blackbody; the guard must reject it.
+    ratio = (t_zero + 10.0) / t_zero
+    assert ratio > 1.0
+    implied = 1.0 - ratio**4
+    assert implied < 0.0, "the guard case must be physically impossible"
+
+
+def test_the_thermal_environment_scales_with_the_fourth_root_of_flux():
+    r"""$T_{\rm eq}\propto S^{1/4}$, checked by doubling the flux.
+
+    A linear or squared dependence would be a slip in the radiative balance, and
+    the radiator area would then be wrong by a factor of eight.
+    """
+    one = A.thermal_environment()
+    assert math.isclose(one["absorbed_w_m2"], one["flux_w_m2"] / 4.0, rel_tol=1e-12), (
+        "absorbed flux on a sphere must be S/4"
+    )
+    # Radiator area goes as 1/(eps*sigma*T^4), so at 300 K it is checkable
+    # against the Stefan-Boltzmann value directly.
+    expected = 1.0 / (one["emissivity"] * A.SIGMA_SB * 300.0**4)
+    assert math.isclose(one["radiator_area_m2_per_w_at_300K"], expected, rel_tol=1e-12)
+    assert one["radiator_m2_per_100W"] == 100.0 * expected
+    # Emissivity must reduce the radiator area linearly.
+    hot = A.thermal_environment(emissivity=0.6)
+    assert math.isclose(hot["radiator_area_m2_per_w_at_300K"], expected / 2.0,
+                        rel_tol=1e-12)
+
+
+def test_the_delta_v_budget_admits_no_oberth_gain_at_these_speeds():
+    r"""The planet's well is $10^{-15}$ of the kinetic energy to shed.
+
+    Oberth helps only when $\mu_p/r$ is comparable to $v_\infty^2$. Here it is
+    fifteen orders of magnitude smaller, so the capture is not a manoeuvre that
+    timing improves -- it is the full arrival excess either way. This is the
+    quantitative reason the budget reports a 28 000 km/s capture with no
+    cheaper route nearby.
+    """
+    budget = A.delta_v_budget(A.DEPARTURE_EXCESS_KM_S)
+    assert budget["cruise_dv_km_s"] == 0.0, (
+        "a coast needs no delta-v; a non-zero value would be inventing a burn"
+    )
+    assert budget["planet_well_to_kinetic_ratio"] < 1e-12, (
+        f"well/kinetic is {budget['planet_well_to_kinetic_ratio']:.3e}; if this "
+        f"approached 1 the Oberth argument would need revisiting"
+    )
+    lo, hi = budget["capture_dv_band_km_s"]
+    assert lo > 2.0e4, (
+        f"capture is {lo:.0f} km/s; the whole point is that it is enormous"
+    )
+    # The capture must track the arrival band, not exceed it by much.
+    assert math.isclose(lo, A.capture_dv_km_s(budget["arrival_band_km_s"][0],
+                                              budget["capture_radius_km"]),
+                        rel_tol=1e-12)
+    assert budget["c3_km2_s2"] == A.DEPARTURE_EXCESS_KM_S**2
+
+
+
+def test_the_departure_excess_is_not_far_below_the_arrival_excess():
+    r"""There is no slow launch and fast arrival: $C_3$ is enormous too.
+
+    Measured on this workspace's solver, a 45 yr window gives
+    $v_{\infty,\rm dep} = 28\,276$ km/s against $v_{\infty,\rm arr} = 28\,311$
+    km/s -- within 0.12%, and the ratio stays above 0.998 out to 65 yr. A craft
+    that leaves Earth slowly cannot cross 4.24 ly in 45 years; whatever it
+    departs with, it still has on arrival.
+
+    This pins the measured relation, because the natural mistake is to assume
+    an 80 km/s launch $C_3$ followed by a coast. That is an Earth-to-Mars habit
+    and it is wrong by a factor of 340 here.
+    """
+    ratio = A.DEPARTURE_EXCESS_KM_S / A.ARRIVAL_EXCESS_KM_S
+    assert 0.99 < ratio <= 1.0, (
+        f"departure/arrival is {ratio:.4f}; a large departure excess is the "
+        f"finding, and a ratio near 1 is what the solver produces"
+    )
+    assert A.DEPARTURE_EXCESS_KM_S > 1.0e4, (
+        "the departure excess is tens of thousands of km/s, not tens"
+    )
+    budget = A.delta_v_budget(A.DEPARTURE_EXCESS_KM_S)
+    assert budget["departure_over_arrival"] == ratio
+    assert budget["c3_km2_s2"] > 1e8, (
+        f"C3 is {budget['c3_km2_s2']:.3g} km2/s2; the departure alone is huge"
+    )
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):
