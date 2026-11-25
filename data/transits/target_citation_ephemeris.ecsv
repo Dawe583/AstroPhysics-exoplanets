@@ -1,0 +1,56 @@
+# %ECSV 1.0
+# ---
+# datatype:
+# - name: pl_name
+#   datatype: string
+#   description: Planet Name
+#   meta: !!omap
+#   - {_votable_string_dtype: char}
+#   - {_votable_arraysize: '*'}
+#   subtype: json
+# - name: hostname
+#   datatype: string
+#   description: Host Name
+#   meta: !!omap
+#   - {_votable_string_dtype: char}
+#   - {_votable_arraysize: '*'}
+#   subtype: json
+# - name: disc_pubdate
+#   datatype: string
+#   description: Discovery Publication Date
+#   meta: !!omap
+#   - {_votable_string_dtype: char}
+#   - {_votable_arraysize: '*'}
+#   subtype: json
+# - {name: pl_orbper, unit: days, datatype: float64}
+# - {name: pl_orbpererr1, unit: days, datatype: float64}
+# - {name: pl_orbpererr2, unit: days, datatype: float64}
+# - {name: pl_tranmid, unit: days, datatype: float64}
+# - {name: pl_tranmiderr1, unit: days, datatype: float64}
+# - {name: pl_tranmiderr2, unit: days, datatype: float64}
+# - {name: pl_orbeccen, datatype: float64}
+# - {name: pl_imppar, datatype: float64}
+# schema: astropy-2.0
+pl_name hostname disc_pubdate pl_orbper pl_orbpererr1 pl_orbpererr2 pl_tranmid pl_tranmiderr1 pl_tranmiderr2 pl_orbeccen pl_imppar
+"""AU Mic b""" """AU Mic""" """2020-06""" 8.463446 5e-06 -5e-06 2458330.350878 0.000535 -0.000503 0.07 0.502
+"""AU Mic c""" """AU Mic""" """2021-05""" 18.859023 2.2e-05 -2.4e-05 2458342.223325 0.001085 -0.001105 0.18 0.259
+"""AU Mic d""" """AU Mic""" """2023-12""" 12.73596 0.00793 -0.00793 "" "" "" 0.00305 ""
+"""AU Mic e""" """AU Mic""" """2025-08""" 33.11 0.06 -0.06 2459118.5 1.4 -1.4 "" ""
+"""Barnard b""" """Barnard's star""" """2024-10""" 3.1542 0.0004 -0.0004 2460139.204 0.149 -0.149 0.03 ""
+"""Barnard c""" """Barnard's star""" """2025-03""" 4.1244 0.0006 -0.0006 "" "" "" 0.08 ""
+"""Barnard d""" """Barnard's star""" """2025-03""" 2.3402 0.0003 -0.0003 "" "" "" 0.04 ""
+"""Barnard e""" """Barnard's star""" """2025-03""" 6.7392 0.003 -0.003 "" "" "" 0.04 ""
+"""L 98-59 b""" """L 98-59""" """2019-07""" 2.253114 4e-07 -4e-07 2458366.17056 0.00024 -0.00024 0.031 0.51
+"""L 98-59 c""" """L 98-59""" """2019-07""" 3.6906764 4e-07 -4e-07 2458367.27303 0.00015 -0.00015 0.002 0.41
+"""L 98-59 d""" """L 98-59""" """2019-07""" 7.450729 2e-06 -2e-06 2458362.74002 0.00025 -0.00025 0.006 0.921
+"""L 98-59 e""" """L 98-59""" """2021-09""" 12.8278 0.0018 -0.0018 2458438.48 0.15 -0.15 0.012 ""
+"""L 98-59 f""" """L 98-59""" """2025-09""" 23.064 0.055 -0.055 2458437.84 0.75 -0.75 0.044 ""
+"""Proxima Cen b""" """Proxima Cen""" """2016-08""" 11.18465 0.00053 -0.00053 2457897.9 0.3 -0.2 0.0 ""
+"""Proxima Cen d""" """Proxima Cen""" """2025-08""" 5.12338 0.00035 -0.00035 "" "" "" 0.0 ""
+"""TRAPPIST-1 b""" """TRAPPIST-1""" """2016-05""" 1.510826 6e-06 -6e-06 2457322.514193 3e-06 -3e-06 0.00622 0.095
+"""TRAPPIST-1 c""" """TRAPPIST-1""" """2016-05""" 2.421937 1.8e-05 -1.8e-05 2457282.8113871 3.8e-06 -3.8e-06 0.00654 0.109
+"""TRAPPIST-1 d""" """TRAPPIST-1""" """2016-05""" 4.049219 2.6e-05 -2.6e-05 2457670.1463014 1.84e-05 -1.84e-05 0.00837 0.063
+"""TRAPPIST-1 e""" """TRAPPIST-1""" """2017-02""" 6.101013 3.5e-05 -3.5e-05 2457660.3676621 1.43e-05 -1.43e-05 0.0051 0.191
+"""TRAPPIST-1 f""" """TRAPPIST-1""" """2017-02""" 9.20754 3.2e-05 -3.2e-05 2457671.3737299 1.57e-05 -1.57e-05 0.01007 0.312
+"""TRAPPIST-1 g""" """TRAPPIST-1""" """2017-02""" 12.352446 5.4e-05 -5.4e-05 2457665.3628439 2.06e-05 -2.06e-05 0.00208 0.379
+"""TRAPPIST-1 h""" """TRAPPIST-1""" """2017-02""" 18.772866 0.000214 -0.000214 2457662.5741486 9.13e-05 -9.13e-05 0.00567 0.378
