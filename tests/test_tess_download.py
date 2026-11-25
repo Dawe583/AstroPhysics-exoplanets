@@ -162,6 +162,94 @@ def test_product_paths_stay_inside_the_owned_tree():
             assert F.DATA_ROOT in path.parents, path
 
 
+def synthetic_product(path, ticid=307210830, sector=2, origin="NASA/Ames",
+                      quality=(0, 0, 1)):
+    """A FITS shaped like a SPOC light curve, so archive_facts can be checked."""
+    from astropy.io import fits
+
+    primary = fits.PrimaryHDU()
+    primary.header["TICID"] = ticid
+    primary.header["SECTOR"] = sector
+    primary.header["ORIGIN"] = origin
+    table = fits.BinTableHDU.from_columns([
+        fits.Column(name="TIME", format="D", array=np.arange(len(quality), dtype=float)),
+        fits.Column(name="PDCSAP_FLUX", format="D", array=np.ones(len(quality))),
+        fits.Column(name="QUALITY", format="J", array=np.asarray(quality, dtype=int)),
+    ], name="LIGHTCURVE")
+    table.header["TIMEDEL"] = 0.001388888888888889
+    fits.HDUList([primary, table]).writeto(path)
+    return path
+
+
+def test_archive_facts_come_from_the_files_own_headers_and_table():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = synthetic_product(pathlib.Path(tmp) / "p.fits", quality=(0, 0, 1, 4))
+        facts = F.archive_facts(path)
+    assert facts["fits_ticid"] == "307210830", facts
+    assert facts["fits_sector"] == 2, facts
+    assert facts["fits_origin"] == "NASA/Ames", facts
+    assert facts["n_rows_archive"] == 4, facts
+    assert facts["n_quality_flagged"] == 2, facts
+    assert abs(facts["timedel_d"] - 0.001388888888888889) < 1e-15, facts
+
+
+def test_archive_facts_refuse_a_file_that_cannot_identify_its_star():
+    from astropy.io import fits
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = pathlib.Path(tmp) / "p.fits"
+        primary = fits.PrimaryHDU()
+        primary.header["SECTOR"] = 2
+        table = fits.BinTableHDU.from_columns([
+            fits.Column(name="QUALITY", format="J", array=np.zeros(3, dtype=int)),
+        ], name="LIGHTCURVE")
+        table.header["TIMEDEL"] = 0.001
+        fits.HDUList([primary, table]).writeto(path)
+        with raises("TICID", RuntimeError):
+            F.archive_facts(path)
+
+
+def test_a_mast_row_that_names_a_different_star_is_refused():
+    """The failure the allow-list cannot catch: a right name, a wrong file."""
+    F.check_tic("L 98-59", "307210830", "307210830")  # agrees, returns quietly
+    with raises("TIC", RuntimeError):
+        F.check_tic("L 98-59", "307210830", "278892590")
+
+
+def test_downloaded_product_identity_matches_the_archive_header():
+    """The sidecar must describe the archive's file, not lightkurve's view of it.
+
+    Runs only when a real download is on disk. The TIC in the FITS header is
+    the archive's own identifier, so this is the check that the file belongs to
+    the star its sidecar names -- the wrong-star failure a target name cannot
+    catch.
+    """
+    from astropy.io import fits
+
+    found = sorted(F.DATA_ROOT.glob("*.fits"))
+    if not found:
+        print("         (skipped: no downloaded product yet)")
+        return
+    for fits_path in found:
+        evidence = json.loads(fits_path.with_suffix(".json").read_text())
+        facts = F.archive_facts(fits_path)
+        for key, value in facts.items():
+            assert evidence[key] == value, (
+                f"{fits_path.name}: {key} is {evidence.get(key)!r} in the sidecar, "
+                f"{value!r} in the file")
+        assert evidence["fits_origin"] == "NASA/Ames", (
+            f"{fits_path.name}: ORIGIN {evidence['fits_origin']!r} is not the "
+            f"archive's own product")
+        F.check_tic(evidence["target"], evidence["tic"], evidence["fits_ticid"])
+        with fits.open(fits_path) as hdus:
+            assert evidence["fits_sector"] == int(hdus[0].header["SECTOR"])
+            assert evidence["n_rows_archive"] == len(hdus[1].data)
+        # lightkurve's quality mask removes rows, so its cadence count is at
+        # most the archive's; a sidecar claiming more would be impossible.
+        assert evidence["n_cadences"] <= evidence["n_rows_archive"], evidence
+        assert evidence["n_points"] <= evidence["n_cadences"], evidence
+
+
 def test_downloaded_product_matches_its_provenance():
     """Runs only when a real download is on disk; that is the citation check."""
     found = sorted(F.DATA_ROOT.glob("*.fits"))
@@ -216,6 +304,9 @@ if __name__ == "__main__":
         except AssertionError as exc:
             failures += 1
             print(f"  [FAIL] {name}\n         {exc}")
+        except Exception as exc:  # noqa: BLE001 - a crash is a failure, not a skip
+            failures += 1
+            print(f"  [ERROR] {name}\n         {type(exc).__name__}: {exc}")
     print()
     if failures:
         print(f"{failures} test(s) FAILED")

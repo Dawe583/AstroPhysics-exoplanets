@@ -14,7 +14,12 @@ Every download leaves two files under data/photometry/tess/:
                 its SPOC header and its sha256 still identify it at the archive)
   <slug>.json   the provenance: obsid, TIC, sector, cadence, cadence and
                 finite-flux counts and time spans, flux median, sha256, and the
-                exact search arguments used
+                exact search arguments used. The archive's own header facts
+                (TICID, SECTOR, ORIGIN, TIMEDEL) and its row and quality-flag
+                counts are recorded beside lightkurve's quality-masked counts,
+                because the two are different numbers; a TICID that disagrees
+                with the search row aborts the download instead of being
+                written down.
 
 The JSON is written last and atomically, so a FITS file with no sidecar is a
 download that did not finish and must not be cited.
@@ -123,6 +128,47 @@ def summarise(lc) -> dict:
     }
 
 
+def archive_facts(path: pathlib.Path) -> dict:
+    """What the archive's own file says, read from its headers and its table.
+
+    Two numbers lightkurve cannot supply. `n_rows_archive` is the file's row
+    count; the LightCurve it hands back has already been quality-masked, so
+    its cadence count is smaller and the difference is invisible unless both
+    are written down. `fits_ticid` is the archive's own identification of the
+    star, which is the only thing that can catch a MAST row pointing at the
+    wrong TIC.
+    """
+    from astropy.io import fits
+
+    with fits.open(path) as hdus:
+        primary = hdus[0].header
+        lightcurve = hdus[1]
+        ticid = primary.get("TICID")
+        if ticid is None:
+            raise RuntimeError(f"{path.name} has no TICID; it cannot be cited")
+        quality = np.asarray(lightcurve.data["QUALITY"], dtype=int)
+        return {
+            "fits_ticid": str(ticid),
+            "fits_sector": int(primary["SECTOR"]),
+            "fits_origin": str(primary.get("ORIGIN", "")),
+            "timedel_d": float(lightcurve.header["TIMEDEL"]),
+            "n_rows_archive": int(len(lightcurve.data)),
+            "n_quality_flagged": int((quality != 0).sum()),
+        }
+
+
+def check_tic(target: str, tic: str, fits_ticid: str) -> None:
+    """Refuse a download whose own header names a different star than the row.
+
+    MAST's row and the file it serves are two claims; only the file's TICID is
+    the archive's identification of what was actually observed.
+    """
+    if str(tic).split()[-1] != fits_ticid:
+        raise RuntimeError(
+            f"MAST returned a file for TIC {fits_ticid} while the search row "
+            f"said TIC {tic} for {target!r}; refusing to record it")
+
+
 def write_provenance(path: pathlib.Path, evidence: dict) -> None:
     """Atomic: a half-written sidecar is a claim nobody can check."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -195,7 +241,9 @@ def fetch(target: str, author: str = "SPOC"):
         "flux_origin": str(lc.meta.get("FLUX_ORIGIN", "unknown")),
         "source": "MAST via lightkurve search_lightcurve + download_all",
         **summarise(lc),
+        **archive_facts(original),
     }
+    check_tic(target, evidence["tic"], evidence["fits_ticid"])
     return original, evidence
 
 
