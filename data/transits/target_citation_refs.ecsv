@@ -1,0 +1,80 @@
+# %ECSV 1.0
+# ---
+# datatype:
+# - name: pl_name
+#   datatype: string
+#   description: Planet Name
+#   meta: !!omap
+#   - {_votable_string_dtype: char}
+#   - {_votable_arraysize: '*'}
+#   subtype: json
+# - name: hostname
+#   datatype: string
+#   description: Host Name
+#   meta: !!omap
+#   - {_votable_string_dtype: char}
+#   - {_votable_arraysize: '*'}
+#   subtype: json
+# - name: disc_pubdate
+#   datatype: string
+#   description: Discovery Publication Date
+#   meta: !!omap
+#   - {_votable_string_dtype: char}
+#   - {_votable_arraysize: '*'}
+#   subtype: json
+# - {name: pl_orbper, unit: day, datatype: float64}
+# - {name: pl_orbpererr1, unit: day, datatype: float64}
+# - {name: pl_orbpererr2, unit: day, datatype: float64}
+# - {name: pl_tranmid, unit: day, datatype: float64}
+# - {name: pl_tranmiderr1, unit: day, datatype: float64}
+# - {name: pl_tranmiderr2, unit: day, datatype: float64}
+# - {name: pl_orbeccen, datatype: float64}
+# - {name: pl_imppar, datatype: float64}
+# - name: soltype
+#   datatype: string
+#   description: Solution Type
+#   meta: !!omap
+#   - {_votable_string_dtype: char}
+#   - {_votable_arraysize: '*'}
+#   subtype: json
+# - {name: default_flag, datatype: int32}
+# - name: pl_refname
+#   datatype: string
+#   description: Planetary Parameter Reference
+#   meta: !!omap
+#   - {_votable_string_dtype: char}
+#   - {_votable_arraysize: '*'}
+#   subtype: json
+# - name: st_refname
+#   datatype: string
+#   description: Stellar Parameter Reference
+#   meta: !!omap
+#   - {_votable_string_dtype: char}
+#   - {_votable_arraysize: '*'}
+#   subtype: json
+# - {name: pl_bibcode_from_refname, datatype: string}
+# - {name: st_bibcode_from_refname, datatype: string}
+# schema: astropy-2.0
+pl_name hostname disc_pubdate pl_orbper pl_orbpererr1 pl_orbpererr2 pl_tranmid pl_tranmiderr1 pl_tranmiderr2 pl_orbeccen pl_imppar soltype default_flag pl_refname st_refname pl_bibcode_from_refname st_bibcode_from_refname
+"""AU Mic b""" """AU Mic""" """2020-06""" 8.463446 5e-06 -5e-06 2458330.350878 0.000535 -0.000503 0.07 0.502 """Published Confirmed""" 1 """<a refstr=MALLORQUIN_ET_AL_2024 href=https://ui.adsabs.harvard.edu/abs/2024A&A...689A.132M/abstract target=ref>Mallorqu&iacute;n et al. 2024</a>""" """<a refstr=MALLORQUIN_ET_AL_2024 href=https://ui.adsabs.harvard.edu/abs/2024A&A...689A.132M/abstract target=ref>Mallorqu&iacute;n et al. 2024</a>""" 2024A&A...689A.132M 2024A&A...689A.132M
+"""AU Mic c""" """AU Mic""" """2021-05""" 18.859023 2.2e-05 -2.4e-05 2458342.223325 0.001085 -0.001105 0.18 0.259 """Published Confirmed""" 1 """<a refstr=MALLORQUIN_ET_AL_2024 href=https://ui.adsabs.harvard.edu/abs/2024A&A...689A.132M/abstract target=ref>Mallorqu&iacute;n et al. 2024</a>""" """<a refstr=MALLORQUIN_ET_AL_2024 href=https://ui.adsabs.harvard.edu/abs/2024A&A...689A.132M/abstract target=ref>Mallorqu&iacute;n et al. 2024</a>""" 2024A&A...689A.132M 2024A&A...689A.132M
+"""AU Mic d""" """AU Mic""" """2023-12""" 12.73596 0.00793 -0.00793 "" "" "" 0.00305 "" """Published Confirmed""" 1 """<a refstr=WITTROCK_ET_AL__2023 href=https://ui.adsabs.harvard.edu/abs/2023AJ....166..232W/abstract target=ref>Wittrock et al. 2023</a>""" """<a refstr=WITTROCK_ET_AL__2023 href=https://ui.adsabs.harvard.edu/abs/2023AJ....166..232W/abstract target=ref>Wittrock et al. 2023</a>""" 2023AJ....166..232W 2023AJ....166..232W
+"""AU Mic e""" """AU Mic""" """2025-08""" 33.11 0.06 -0.06 2459118.5 1.4 -1.4 "" "" """Published Confirmed""" 1 """<a refstr=DONATI_ET_AL__2025 href=https://ui.adsabs.harvard.edu/abs/2025A&A...700A.227D/abstract target=ref>Donati et al. 2025</a>""" """<a refstr=DONATI_ET_AL__2023 href=https://ui.adsabs.harvard.edu/abs/2023MNRAS.525..455D/abstract target=ref>Donati et al. 2023</a>""" 2025A&A...700A.227D 2023MNRAS.525..455D
+"""Barnard b""" """Barnard's star""" """2024-10""" 3.1542 0.0004 -0.0004 "" "" "" 0.03 "" """Published Confirmed""" 1 """<a refstr=BASANT_ET_AL__2025 href=https://ui.adsabs.harvard.edu/abs/2025ApJ...982L...1B/abstract target=ref>Basant et al. 2025</a>""" """<a refstr=GONZALEZ_HERNANDEZ_ET_AL_2024 href=https://ui.adsabs.harvard.edu/abs/2024A&A...690A..79G/abstract target=ref>Gonz&aacute;lez Hern&aacute;ndez et al. 2024</a>""" 2025ApJ...982L...1B 2024A&A...690A..79G
+"""Barnard c""" """Barnard's star""" """2025-03""" 4.1244 0.0006 -0.0006 "" "" "" 0.08 "" """Published Confirmed""" 1 """<a refstr=BASANT_ET_AL__2025 href=https://ui.adsabs.harvard.edu/abs/2025ApJ...982L...1B/abstract target=ref>Basant et al. 2025</a>""" """<a refstr=GONZALEZ_HERNANDEZ_ET_AL_2024 href=https://ui.adsabs.harvard.edu/abs/2024A&A...690A..79G/abstract target=ref>Gonz&aacute;lez Hern&aacute;ndez et al. 2024</a>""" 2025ApJ...982L...1B 2024A&A...690A..79G
+"""Barnard d""" """Barnard's star""" """2025-03""" 2.3402 0.0003 -0.0003 "" "" "" 0.04 "" """Published Confirmed""" 1 """<a refstr=BASANT_ET_AL__2025 href=https://ui.adsabs.harvard.edu/abs/2025ApJ...982L...1B/abstract target=ref>Basant et al. 2025</a>""" """<a refstr=GONZALEZ_HERNANDEZ_ET_AL_2024 href=https://ui.adsabs.harvard.edu/abs/2024A&A...690A..79G/abstract target=ref>Gonz&aacute;lez Hern&aacute;ndez et al. 2024</a>""" 2025ApJ...982L...1B 2024A&A...690A..79G
+"""Barnard e""" """Barnard's star""" """2025-03""" 6.7392 0.003 -0.003 "" "" "" 0.04 "" """Published Confirmed""" 1 """<a refstr=BASANT_ET_AL__2025 href=https://ui.adsabs.harvard.edu/abs/2025ApJ...982L...1B/abstract target=ref>Basant et al. 2025</a>""" """<a refstr=GONZALEZ_HERNANDEZ_ET_AL_2024 href=https://ui.adsabs.harvard.edu/abs/2024A&A...690A..79G/abstract target=ref>Gonz&aacute;lez Hern&aacute;ndez et al. 2024</a>""" 2025ApJ...982L...1B 2024A&A...690A..79G
+"""L 98-59 b""" """L 98-59""" """2019-07""" 2.253114 4e-07 -4e-07 2458366.17056 0.00024 -0.00024 0.031 0.51 """Published Confirmed""" 1 """<a refstr=CADIEUX_ET_AL_2025 href=https://ui.adsabs.harvard.edu/abs/2025AJ....170..154C/abstract target=ref>Cadieux et al. 2025</a>""" """<a refstr=CADIEUX_ET_AL_2025 href=https://ui.adsabs.harvard.edu/abs/2025AJ....170..154C/abstract target=ref>Cadieux et al. 2025</a>""" 2025AJ....170..154C 2025AJ....170..154C
+"""L 98-59 c""" """L 98-59""" """2019-07""" 3.6906764 4e-07 -4e-07 2458367.27303 0.00015 -0.00015 0.002 0.41 """Published Confirmed""" 1 """<a refstr=CADIEUX_ET_AL_2025 href=https://ui.adsabs.harvard.edu/abs/2025AJ....170..154C/abstract target=ref>Cadieux et al. 2025</a>""" """<a refstr=CADIEUX_ET_AL_2025 href=https://ui.adsabs.harvard.edu/abs/2025AJ....170..154C/abstract target=ref>Cadieux et al. 2025</a>""" 2025AJ....170..154C 2025AJ....170..154C
+"""L 98-59 d""" """L 98-59""" """2019-07""" 7.450729 2e-06 -2e-06 2458362.74002 0.00025 -0.00025 0.006 0.921 """Published Confirmed""" 1 """<a refstr=CADIEUX_ET_AL_2025 href=https://ui.adsabs.harvard.edu/abs/2025AJ....170..154C/abstract target=ref>Cadieux et al. 2025</a>""" """<a refstr=CADIEUX_ET_AL_2025 href=https://ui.adsabs.harvard.edu/abs/2025AJ....170..154C/abstract target=ref>Cadieux et al. 2025</a>""" 2025AJ....170..154C 2025AJ....170..154C
+"""L 98-59 e""" """L 98-59""" """2021-09""" 12.8278 0.0018 -0.0018 2458438.48 0.15 -0.15 0.012 "" """Published Confirmed""" 1 """<a refstr=CADIEUX_ET_AL_2025 href=https://ui.adsabs.harvard.edu/abs/2025AJ....170..154C/abstract target=ref>Cadieux et al. 2025</a>""" """<a refstr=CADIEUX_ET_AL_2025 href=https://ui.adsabs.harvard.edu/abs/2025AJ....170..154C/abstract target=ref>Cadieux et al. 2025</a>""" 2025AJ....170..154C 2025AJ....170..154C
+"""L 98-59 f""" """L 98-59""" """2025-09""" 23.064 0.055 -0.055 2458437.84 0.75 -0.75 0.044 "" """Published Confirmed""" 1 """<a refstr=CADIEUX_ET_AL_2025 href=https://ui.adsabs.harvard.edu/abs/2025AJ....170..154C/abstract target=ref>Cadieux et al. 2025</a>""" """<a refstr=CADIEUX_ET_AL_2025 href=https://ui.adsabs.harvard.edu/abs/2025AJ....170..154C/abstract target=ref>Cadieux et al. 2025</a>""" 2025AJ....170..154C 2025AJ....170..154C
+"""Proxima Cen b""" """Proxima Cen""" """2016-08""" 11.18465 0.00053 -0.00053 "" "" "" 0.0 "" """Published Confirmed""" 1 """<a refstr=SU_AMP_AACUTE_REZ_MASCARE_AMP_NTILDE_O_ET_AL__2025 href=https://ui.adsabs.harvard.edu/abs/2025A&A...700A..11M/abstract target=ref>Su&aacute;rez Mascare&ntilde;o et al. 2025</a>""" """<a refstr=SU_AMP_AACUTE_REZ_MASCARE_AMP_NTILDE_O_ET_AL__2025 href=https://ui.adsabs.harvard.edu/abs/2025A&A...700A..11M/abstract target=ref>Su&aacute;rez Mascare&ntilde;o et al. 2025</a>""" 2025A&A...700A..11M 2025A&A...700A..11M
+"""Proxima Cen d""" """Proxima Cen""" """2025-08""" 5.12338 0.00035 -0.00035 "" "" "" 0.0 "" """Published Confirmed""" 1 """<a refstr=SU_AMP_AACUTE_REZ_MASCARE_AMP_NTILDE_O_ET_AL__2025 href=https://ui.adsabs.harvard.edu/abs/2025A&A...700A..11M/abstract target=ref>Su&aacute;rez Mascare&ntilde;o et al. 2025</a>""" """<a refstr=SU_AMP_AACUTE_REZ_MASCARE_AMP_NTILDE_O_ET_AL__2025 href=https://ui.adsabs.harvard.edu/abs/2025A&A...700A..11M/abstract target=ref>Su&aacute;rez Mascare&ntilde;o et al. 2025</a>""" 2025A&A...700A..11M 2025A&A...700A..11M
+"""TRAPPIST-1 b""" """TRAPPIST-1""" """2016-05""" 1.510826 6e-06 -6e-06 "" "" "" "" 0.095 """Published Confirmed""" 1 """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" 2021PSJ.....2....1A 2021PSJ.....2....1A
+"""TRAPPIST-1 c""" """TRAPPIST-1""" """2016-05""" 2.421937 1.8e-05 -1.8e-05 "" "" "" "" 0.109 """Published Confirmed""" 1 """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" 2021PSJ.....2....1A 2021PSJ.....2....1A
+"""TRAPPIST-1 d""" """TRAPPIST-1""" """2016-05""" 4.049219 2.6e-05 -2.6e-05 "" "" "" "" 0.063 """Published Confirmed""" 1 """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" 2021PSJ.....2....1A 2021PSJ.....2....1A
+"""TRAPPIST-1 e""" """TRAPPIST-1""" """2017-02""" 6.101013 3.5e-05 -3.5e-05 "" "" "" "" 0.191 """Published Confirmed""" 1 """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" 2021PSJ.....2....1A 2021PSJ.....2....1A
+"""TRAPPIST-1 f""" """TRAPPIST-1""" """2017-02""" 9.20754 3.2e-05 -3.2e-05 "" "" "" "" 0.312 """Published Confirmed""" 1 """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" 2021PSJ.....2....1A 2021PSJ.....2....1A
+"""TRAPPIST-1 g""" """TRAPPIST-1""" """2017-02""" 12.352446 5.4e-05 -5.4e-05 "" "" "" "" 0.379 """Published Confirmed""" 1 """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" 2021PSJ.....2....1A 2021PSJ.....2....1A
+"""TRAPPIST-1 h""" """TRAPPIST-1""" """2017-02""" 18.772866 0.000214 -0.000214 "" "" "" "" 0.378 """Published Confirmed""" 1 """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" """<a refstr=AGOL_ET_AL__2021 href=https://ui.adsabs.harvard.edu/abs/2021PSJ.....2....1A/abstract target=ref>Agol et al. 2021</a>""" 2021PSJ.....2....1A 2021PSJ.....2....1A

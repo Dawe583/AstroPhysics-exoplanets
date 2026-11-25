@@ -1,0 +1,28 @@
+{
+  "author": "SPOC",
+  "exptime_s": 20.0,
+  "fits": "TRAPPIST-1.fits",
+  "fits_bytes": 11033280,
+  "flux_origin": "pdcsap_flux",
+  "mast_product": "tess2023263165758-s0070-0000000278892590-0265-a_fast-lc.fits",
+  "median_flux": 414.32366943359375,
+  "mission": "TESS Sector 70",
+  "n_cadences": 103014,
+  "n_points": 81351,
+  "n_products_found": 2,
+  "obsid": "191170040",
+  "search_args": {
+    "author": "SPOC",
+    "mission": "TESS",
+    "target": "TRAPPIST-1"
+  },
+  "sha256": "c4b09aa5573fdb680249c0e71ac7b42f58b6680de82b4bec3441a63a13bcbf60",
+  "source": "MAST via lightkurve search_lightcurve + download_all",
+  "target": "TRAPPIST-1",
+  "tic": "278892590",
+  "time_format": "btjd",
+  "time_span_days": 23.808713997984796,
+  "time_span_total_days": 25.4646672459412,
+  "time_unit": "d",
+  "year": 2023
+}

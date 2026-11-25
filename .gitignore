@@ -2,3 +2,8 @@ data/_cache/
 __pycache__/
 *.pyc
 .DS_Store
+# Archive FITS products are reproducible local artifacts, not repository
+# content: re-fetch with scripts/fetch_tess.py, check the sha256 in the
+# sibling .json. The provenance sidecar stays tracked.
+data/photometry/tess/*.fits
+data/photometry/tess/*.part
